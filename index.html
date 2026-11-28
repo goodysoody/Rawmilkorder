@@ -1,0 +1,3368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GAP View Farm Co-op — Community Order & Settlement</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React 18 & Babel for zero-build standalone hosting -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Firebase Compat SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-[#FAF9F6] text-[#1C2520] antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // ========================================================================
+    // 1. FIREBASE CONFIG FOR MULTI-USER REAL-TIME SYNC (farm-order-afa2a)
+    // ========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBePlXYtRzfC0_Hb9buymTamwsrl-GVuFo",
+      authDomain: "farm-order-afa2a.firebaseapp.com",
+      projectId: "farm-order-afa2a",
+      storageBucket: "farm-order-afa2a.firebasestorage.app",
+      messagingSenderId: "779866096720",
+      appId: "1:779866096720:web:5bef002037caa7a9c6bd55"
+    };
+
+    let firebaseDb = null;
+    let firebaseAuth = null;
+    if (FIREBASE_CONFIG && window.firebase) {
+      try {
+        const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+        firebaseAuth = firebase.auth();
+        firebaseDb = firebase.firestore();
+      } catch (e) {
+        console.warn("Firebase init skipped:", e);
+      }
+    }
+
+    // Lightweight Lucide Icon wrapper for standalone HTML
+    function Icon({ name, className = "w-4 h-4" }) {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (ref.current && window.lucide && window.lucide.icons[name]) {
+          const svg = window.lucide.createElement(window.lucide.icons[name]);
+          svg.setAttribute("class", className);
+          ref.current.innerHTML = "";
+          ref.current.appendChild(svg);
+        }
+      }, [name, className]);
+      return <span ref={ref} className="inline-flex items-center justify-center shrink-0" />;
+    }
+
+    // ========================================================================
+    // 2. GAP VIEW FARM CO-OP INITIAL DATA
+    // ========================================================================
+    const COMMUNITY_MEMBERS = [
+      "Aarthi", "Santhosh", "Sunanda", "Chandrama", "Chaitu Kiran",
+      "Rakhi", "Sudipta", "Aswin", "Biren", "Saravanan",
+      "Tarun", "Raman", "Aashish", "Ashwin"
+    ];
+
+    const INITIAL_ITEMS = [
+      { id: "item-1", name: "Raw Milk (Gallons)", price: 4.50, active: true },
+      { id: "item-2", name: "Jersey Milk (A2) (Gallons)", price: 6.00, active: true },
+      { id: "item-3", name: "Paneer (12 oz)", price: 4.50, active: true },
+      { id: "item-4", name: "Egg (Dozen)", price: 4.00, active: true },
+      { id: "item-5", name: "Butter Salted (Pint)", price: 10.00, active: true },
+      { id: "item-6", name: "Butter Unsalted (Pint)", price: 10.00, active: true },
+      { id: "item-7", name: "Yogurt 5 Lbs", price: 12.00, active: true },
+      { id: "item-8", name: "Jersey Milk (A2) (Half Gallon)", price: 3.25, active: true },
+      { id: "item-9", name: "Colustrum Milk (Half Gallon)", price: 7.50, active: true },
+      { id: "item-10", name: "Chicken per LB", price: 3.95, active: true },
+      { id: "item-11", name: "Chicken (Whole)", price: 16.00, active: true },
+      { id: "item-12", name: "Panner (5 Lbs)", price: 15.00, active: true }
+    ];
+
+    const INITIAL_TIERS = [
+      { id: "tier-1", minAmount: 100, discountPercent: 5 },
+      { id: "tier-2", minAmount: 200, discountPercent: 10 }
+    ];
+
+    const SHEET_CURRENT_WEEK_ORDERS = [
+      { id: "ord-santhosh", memberName: "Santhosh", ownerEmail: "", submittedAt: "11/24/2026 8:10:02 AM", submittedIso: "2026-11-24T08:10:02", quantities: { "item-1": 2 }, deliveredQuantities: { "item-1": 2 }, deliveryNotes: {}, paid: true, paymentMethod: "Zelle" },
+      { id: "ord-chaitu", memberName: "Chaitu Kiran", ownerEmail: "", submittedAt: "11/24/2026 11:32:05 AM", submittedIso: "2026-11-24T11:32:05", quantities: { "item-2": 1, "item-3": 1 }, deliveredQuantities: { "item-2": 1, "item-3": 1 }, deliveryNotes: {}, paid: true, paymentMethod: "Zelle" },
+      { id: "ord-rakhi", memberName: "Rakhi", ownerEmail: "", submittedAt: "11/24/2026 7:03:29 PM", submittedIso: "2026-11-24T19:03:29", quantities: { "item-2": 4 }, deliveredQuantities: { "item-2": 4 }, deliveryNotes: {}, paid: false, paymentMethod: "" },
+      { id: "ord-sudipta", memberName: "Sudipta", ownerEmail: "", submittedAt: "11/24/2026 10:22:30 PM", submittedIso: "2026-11-24T22:22:30", quantities: { "item-2": 1 }, deliveredQuantities: { "item-2": 1 }, deliveryNotes: {}, paid: true, paymentMethod: "Venmo" },
+      { id: "ord-biren", memberName: "Biren", ownerEmail: "", submittedAt: "11/25/2026 7:45:12 AM", submittedIso: "2026-11-25T07:45:12", quantities: { "item-2": 3, "item-4": 4, "item-12": 1 }, deliveredQuantities: { "item-2": 3, "item-4": 4, "item-12": 1 }, deliveryNotes: {}, paid: true, paymentMethod: "Zelle" },
+      { id: "ord-saravanan", memberName: "Saravanan", ownerEmail: "saravanan.rengaraj@gmail.com", submittedAt: "11/25/2026 9:15:40 AM", submittedIso: "2026-11-25T09:15:40", quantities: { "item-2": 4, "item-3": 2, "item-4": 5 }, deliveredQuantities: { "item-2": 4, "item-3": 2, "item-4": 5 }, deliveryNotes: {}, paid: false, paymentMethod: "" },
+      { id: "ord-aswin", memberName: "Aswin", ownerEmail: "", submittedAt: "11/25/2026 10:20:05 AM", submittedIso: "2026-11-25T10:20:05", quantities: { "item-2": 3, "item-4": 4, "item-8": 2 }, deliveredQuantities: { "item-2": 3, "item-4": 4, "item-8": 2 }, deliveryNotes: {}, paid: true, paymentMethod: "Zelle" },
+      { id: "ord-tarun", memberName: "Tarun", ownerEmail: "", submittedAt: "11/25/2026 11:08:19 AM", submittedIso: "2026-11-25T11:08:19", quantities: { "item-2": 3, "item-3": 1, "item-4": 4 }, deliveredQuantities: { "item-2": 3, "item-3": 1, "item-4": 4 }, deliveryNotes: {}, paid: false, paymentMethod: "" },
+      { id: "ord-raman", memberName: "Raman", ownerEmail: "", submittedAt: "11/25/2026 11:50:33 AM", submittedIso: "2026-11-25T11:50:33", quantities: { "item-2": 2, "item-4": 4, "item-8": 2 }, deliveredQuantities: { "item-2": 2, "item-4": 4, "item-8": 2 }, deliveryNotes: {}, paid: false, paymentMethod: "" }
+    ];
+
+    const INITIAL_ORDERS = [];
+
+    const INITIAL_LAST_WEEK = {
+      id: "week-2026-11-24",
+      weekLabel: "Week of Nov 24, 2026 (GAP View Farm Order — $265.00 Gross / $238.50 Net)",
+      volunteerName: "Aarthi",
+      archivedAt: "11/28/2026 2:43:00 PM",
+      orders: SHEET_CURRENT_WEEK_ORDERS
+    };
+
+    const INITIAL_ROSTER = [
+      { id: "ros-1", date: "2026-11-26", volunteerName: "Aarthi" },
+      { id: "ros-2", date: "2026-12-03", volunteerName: "Santhosh" },
+      { id: "ros-3", date: "2026-12-10", volunteerName: "Sunanda" },
+      { id: "ros-4", date: "2026-12-17", volunteerName: "Chandrama" },
+      { id: "ros-5", date: "2026-12-24", volunteerName: "Biren" }
+    ];
+
+    const INITIAL_STATE = {
+      groupName: "GAP View Farm Co-op",
+      currentVolunteer: "Santhosh",
+      currentVolunteerEmail: "",
+      wednesdayCutoffIso: "2026-12-02T12:00",
+      deliverySummaryNote: "",
+      farmPaid: false,
+      adminEmails: ["saravanan.rengaraj@gmail.com"],
+      memberEmails: {
+        Saravanan: "saravanan.rengaraj@gmail.com"
+      },
+      memberDirectory: COMMUNITY_MEMBERS,
+      items: INITIAL_ITEMS,
+      tiers: INITIAL_TIERS,
+      orders: INITIAL_ORDERS,
+      lastWeekArchive: INITIAL_LAST_WEEK,
+      archivedWeeks: [INITIAL_LAST_WEEK],
+      roster: INITIAL_ROSTER
+    };
+
+    const STORAGE_KEY = "gapview_farm_coop_state_v9";
+
+    // ========================================================================
+    // 3. HELPERS
+    // ========================================================================
+    const formatCurrency = (val) => {
+      const num = Number(val) || 0;
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      }).format(num);
+    };
+
+    const round2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
+
+    const formatTimestamp = (dateObj = new Date()) =>
+      dateObj.toLocaleString("en-US", {
+        month: "numeric",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit"
+      });
+
+    const formatCutoffDisplay = (isoStr) => {
+      if (!isoStr) return "Wed 12:00 PM";
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return isoStr;
+      return d.toLocaleString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit"
+      });
+    };
+
+    const isOrderLate = (order, cutoffIso) => {
+      if (order.forceIncluded) return false;
+      if (!cutoffIso || !order.submittedIso) return false;
+      const subTime = new Date(order.submittedIso).getTime();
+      const cutTime = new Date(cutoffIso).getTime();
+      if (isNaN(subTime) || isNaN(cutTime)) return false;
+      return subTime > cutTime;
+    };
+
+    const calculateApplicableDiscount = (subtotal, tiers) => {
+      const sorted = [...(tiers || [])].sort((a, b) => b.minAmount - a.minAmount);
+      for (const tier of sorted) {
+        if (subtotal > tier.minAmount) return tier.discountPercent;
+      }
+      return 0;
+    };
+
+    const getNextTierInfo = (subtotal, tiers) => {
+      const sortedAsc = [...(tiers || [])].sort((a, b) => a.minAmount - b.minAmount);
+      const nextTier = sortedAsc.find((t) => subtotal <= t.minAmount);
+      if (!nextTier) {
+        const highest = sortedAsc[sortedAsc.length - 1];
+        return {
+          isMaxTier: true,
+          maxPercent: highest ? highest.discountPercent : 0,
+          amountNeeded: 0,
+          nextPercent: highest ? highest.discountPercent : 0
+        };
+      }
+      const diff = round2(nextTier.minAmount - subtotal + 0.01);
+      return {
+        isMaxTier: false,
+        amountNeeded: diff > 0 ? diff : 0.01,
+        nextPercent: nextTier.discountPercent
+      };
+    };
+
+    const copyText = async (text) => {
+      try {
+        if (navigator?.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (e) {}
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) {
+        return false;
+      }
+    };
+
+    // ========================================================================
+    // 4. MAIN APPLICATION COMPONENT (GMAIL LOGIN + STRICT PERMISSIONS)
+    // ========================================================================
+    function App() {
+      const [authUser, setAuthUser] = useState(null);
+      const [authReady, setAuthReady] = useState(!firebaseAuth);
+      const [authError, setAuthError] = useState("");
+      const [previewEmailInput, setPreviewEmailInput] = useState("saravanan.rengaraj@gmail.com");
+
+      const isSandboxedPreview = useMemo(() => {
+        if (typeof window === "undefined") return false;
+        const proto = window.location?.protocol || "";
+        return proto !== "http:" && proto !== "https:";
+      }, []);
+
+      const [coopState, setCoopState] = useState(() => {
+        try {
+          const cached = localStorage.getItem(STORAGE_KEY);
+          if (cached) return { ...INITIAL_STATE, ...JSON.parse(cached) };
+        } catch (e) {}
+        return INITIAL_STATE;
+      });
+      const [isCloudSynced, setIsCloudSynced] = useState(false);
+      const [activeTab, setActiveTab] = useState("my-order");
+      const [toast, setToast] = useState(null);
+
+      const showToast = (message) => {
+        setToast(message);
+        setTimeout(() => setToast((prev) => (prev === message ? null : prev)), 3600);
+      };
+
+      // Listen for Google Auth state
+      useEffect(() => {
+        if (!firebaseAuth) return;
+        const unsub = firebaseAuth.onAuthStateChanged((u) => {
+          setAuthUser(u);
+          setAuthReady(true);
+        });
+        return () => unsub();
+      }, []);
+
+      // Real-time Firestore listener (active once signed in with Gmail)
+      useEffect(() => {
+        if (!firebaseDb || !authUser) return;
+        const docRef = firebaseDb.collection("coopGroups").doc("gapview-main");
+        const unsub = docRef.onSnapshot(
+          (snap) => {
+            if (snap.exists) {
+              const data = snap.data();
+              setCoopState((prev) => {
+                const next = { ...prev, ...data };
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch (e) {}
+                return next;
+              });
+              setIsCloudSynced(true);
+            } else {
+              docRef.set(INITIAL_STATE).then(() => setIsCloudSynced(true)).catch(() => {});
+            }
+          },
+          (err) => {
+            console.warn("Firestore sync notice:", err);
+          }
+        );
+        return () => unsub();
+      }, [authUser]);
+
+      const updateCoopState = (updater) => {
+        setCoopState((prev) => {
+          const next = typeof updater === "function" ? updater(prev) : { ...prev, ...updater };
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          } catch (e) {}
+          if (firebaseDb && authUser) {
+            firebaseDb.collection("coopGroups").doc("gapview-main").set(next).catch(() => {});
+          }
+          return next;
+        });
+      };
+
+      const handleGoogleSignIn = async () => {
+        setAuthError("");
+        if (!firebaseAuth || isSandboxedPreview) {
+          const clean = previewEmailInput.trim().toLowerCase();
+          if (!clean || !clean.includes("@")) {
+            setAuthError("Please enter a valid Gmail address for preview sign-in.");
+            return;
+          }
+          const nameFromEmail =
+            clean === "saravanan.rengaraj@gmail.com"
+              ? "Saravanan"
+              : clean.split("@")[0].replace(/[^a-zA-Z]/g, " ").trim() || "Member";
+          setAuthUser({
+            uid: `preview-${clean}`,
+            email: clean,
+            displayName: nameFromEmail.charAt(0).toUpperCase() + nameFromEmail.slice(1)
+          });
+          return;
+        }
+        try {
+          const provider = new firebase.auth.GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: "select_account" });
+          await firebaseAuth.signInWithPopup(provider);
+        } catch (err) {
+          console.error("Google Sign-In error:", err);
+          if (err?.code === "auth/operation-not-supported-in-this-environment") {
+            setAuthError(
+              "Browser popup sign-in is blocked in this embedded frame. Use Preview Sign-In below or open your live https:// Netlify URL."
+            );
+          } else {
+            setAuthError(err?.message || "Could not sign in with Google. Please try again.");
+          }
+        }
+      };
+
+      const handleSignOut = async () => {
+        if (firebaseAuth && authUser && !String(authUser.uid || "").startsWith("preview-")) {
+          try { await firebaseAuth.signOut(); } catch (e) {}
+        }
+        setAuthUser(null);
+      };
+
+      const userEmail = (authUser?.email || "").toLowerCase();
+      const isAdmin = useMemo(() => {
+        if (!userEmail) return false;
+        const admins = (coopState.adminEmails || ["saravanan.rengaraj@gmail.com"]).map((e) =>
+          e.toLowerCase()
+        );
+        return admins.includes(userEmail);
+      }, [userEmail, coopState.adminEmails]);
+
+      const linkedMemberName = useMemo(() => {
+        if (!userEmail) return "";
+        const map = coopState.memberEmails || {};
+        for (const [mName, mEmail] of Object.entries(map)) {
+          if ((mEmail || "").toLowerCase() === userEmail) return mName;
+        }
+        const existingOrd = coopState.orders.find(
+          (o) => (o.ownerEmail || "").toLowerCase() === userEmail
+        );
+        if (existingOrd) return existingOrd.memberName;
+        if (authUser?.displayName) {
+          const first = authUser.displayName.split(" ")[0];
+          const match = (coopState.memberDirectory || COMMUNITY_MEMBERS).find(
+            (m) => m.toLowerCase().startsWith(first.toLowerCase())
+          );
+          if (match) return match;
+        }
+        return "";
+      }, [userEmail, coopState.memberEmails, coopState.orders, coopState.memberDirectory, authUser]);
+
+      const isCurrentWeekVolunteer = useMemo(() => {
+        if (!userEmail) return false;
+        const curVolName = (coopState.currentVolunteer || "").trim();
+        const curVolEmail = (coopState.currentVolunteerEmail || "").toLowerCase();
+        if (curVolEmail && curVolEmail === userEmail) return true;
+        if (curVolName && linkedMemberName && curVolName.toLowerCase() === linkedMemberName.toLowerCase()) {
+          return true;
+        }
+        return false;
+      }, [userEmail, coopState.currentVolunteer, coopState.currentVolunteerEmail, linkedMemberName]);
+
+      const eligibleOrders = useMemo(
+        () => coopState.orders.filter((o) => !isOrderLate(o, coopState.wednesdayCutoffIso)),
+        [coopState.orders, coopState.wednesdayCutoffIso]
+      );
+
+      const lateOrdersCount = coopState.orders.length - eligibleOrders.length;
+
+      const aggregatedItems = useMemo(() => {
+        return coopState.items.map((item) => {
+          let orderedQty = 0;
+          let deliveredQty = 0;
+          const memberBreakdown = [];
+
+          eligibleOrders.forEach((ord) => {
+            const oq = Number(ord.quantities?.[item.id]) || 0;
+            const dq =
+              ord.deliveredQuantities && ord.deliveredQuantities[item.id] !== undefined
+                ? Number(ord.deliveredQuantities[item.id]) || 0
+                : oq;
+            orderedQty += oq;
+            deliveredQty += dq;
+            if (oq > 0 || dq > 0) {
+              memberBreakdown.push({
+                orderId: ord.id,
+                memberName: ord.memberName,
+                submittedAt: ord.submittedAt || "",
+                submittedIso: ord.submittedIso || "",
+                orderedQty: oq,
+                deliveredQty: dq,
+                note: ord.deliveryNotes?.[item.id] || ""
+              });
+            }
+          });
+
+          return {
+            ...item,
+            orderedQty,
+            deliveredQty,
+            orderedValue: round2(orderedQty * item.price),
+            deliveredValue: round2(deliveredQty * item.price),
+            variance: deliveredQty - orderedQty,
+            memberBreakdown
+          };
+        });
+      }, [coopState.items, eligibleOrders]);
+
+      const orderedTotals = useMemo(() => {
+        const gross = round2(aggregatedItems.reduce((s, it) => s + it.orderedValue, 0));
+        const discountPercent = calculateApplicableDiscount(gross, coopState.tiers);
+        const discountAmount = round2(gross * (discountPercent / 100));
+        const netTotal = round2(gross - discountAmount);
+        const nextTier = getNextTierInfo(gross, coopState.tiers);
+        return { gross, discountPercent, discountAmount, netTotal, nextTier };
+      }, [aggregatedItems, coopState.tiers]);
+
+      const deliveredTotals = useMemo(() => {
+        const gross = round2(aggregatedItems.reduce((s, it) => s + it.deliveredValue, 0));
+        const discountPercent = calculateApplicableDiscount(gross, coopState.tiers);
+        const discountAmount = round2(gross * (discountPercent / 100));
+        const netTotal = round2(gross - discountAmount);
+        const hasShortages = aggregatedItems.some((it) => it.orderedQty !== it.deliveredQty);
+        return { gross, discountPercent, discountAmount, netTotal, hasShortages };
+      }, [aggregatedItems, coopState.tiers]);
+
+      const memberSettlements = useMemo(() => {
+        return coopState.orders.map((ord) => {
+          const isLate = isOrderLate(ord, coopState.wednesdayCutoffIso);
+          let orderedGross = 0;
+          let deliveredGross = 0;
+          const lineItems = [];
+          const activeNotes = [];
+
+          coopState.items.forEach((item) => {
+            const oq = Number(ord.quantities?.[item.id]) || 0;
+            const dq =
+              ord.deliveredQuantities && ord.deliveredQuantities[item.id] !== undefined
+                ? Number(ord.deliveredQuantities[item.id]) || 0
+                : oq;
+            const noteText = (ord.deliveryNotes?.[item.id] || "").trim();
+            if (noteText) {
+              activeNotes.push(`${item.name}: ${noteText}`);
+            }
+            if (oq > 0 || dq > 0) {
+              const itemOrdVal = round2(oq * item.price);
+              const itemDelVal = round2(dq * item.price);
+              orderedGross = round2(orderedGross + itemOrdVal);
+              deliveredGross = round2(deliveredGross + itemDelVal);
+              lineItems.push({
+                itemId: item.id,
+                name: item.name,
+                price: item.price,
+                orderedQty: oq,
+                deliveredQty: dq,
+                orderedTotal: itemOrdVal,
+                deliveredTotal: itemDelVal,
+                note: noteText
+              });
+            }
+          });
+
+          const hasDeliveryAdjustment = lineItems.some((li) => li.deliveredQty !== li.orderedQty);
+          const discountPercent = isLate ? 0 : deliveredTotals.discountPercent;
+          const discountAmount = isLate ? 0 : round2(deliveredGross * (discountPercent / 100));
+          const finalOwed = isLate ? 0 : round2(deliveredGross - discountAmount);
+          const estOrderedNet = isLate
+            ? 0
+            : round2(orderedGross - round2(orderedGross * (orderedTotals.discountPercent / 100)));
+
+          return {
+            ...ord,
+            isLate,
+            hasDeliveryAdjustment,
+            activeNotes,
+            lineItems,
+            orderedGross,
+            estOrderedNet,
+            deliveredGross,
+            discountPercent,
+            discountAmount,
+            finalOwed
+          };
+        });
+      }, [
+        coopState.orders,
+        coopState.items,
+        coopState.wednesdayCutoffIso,
+        deliveredTotals.discountPercent,
+        orderedTotals.discountPercent
+      ]);
+
+      const categorizedRoster = useMemo(() => {
+        const todayStr = new Date().toISOString().split("T")[0];
+        const sorted = [...coopState.roster].sort((a, b) => a.date.localeCompare(b.date));
+        let foundNext = false;
+        return sorted.map((entry) => {
+          if (entry.date < todayStr) return { ...entry, status: "Past" };
+          if (!foundNext) {
+            foundNext = true;
+            return { ...entry, status: "Next" };
+          }
+          return { ...entry, status: "Upcoming" };
+        });
+      }, [coopState.roster]);
+
+      const nextVolunteerEntry = useMemo(
+        () => categorizedRoster.find((r) => r.status === "Next") || null,
+        [categorizedRoster]
+      );
+
+      // ======================================================================
+      // GOOGLE SIGN-IN GATE
+      // ======================================================================
+      if (!authReady) {
+        return (
+          <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6] text-[#1B4332] text-sm font-semibold">
+            Loading GAP View Farm Co-op...
+          </div>
+        );
+      }
+
+      if (!authUser) {
+        return (
+          <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6] px-4">
+            <div className="max-w-md w-full bg-white rounded-3xl border border-[#E2DDD3] shadow-xl p-8 text-center space-y-6">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1B4332] flex items-center justify-center text-[#D8F3DC] shadow-sm">
+                <Icon name="shopping-basket" className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-2xl font-extrabold text-[#1B4332]">GAP View Farm Co-op</h1>
+                <p className="text-xs sm:text-sm text-[#5C6B63]">
+                  Sign in with your <strong>Gmail account</strong> to place or update your weekly
+                  farm order.
+                </p>
+              </div>
+
+              {isSandboxedPreview ? (
+                <div className="space-y-3 text-left bg-[#FAF9F6] p-4 rounded-2xl border border-[#E2DDD3]">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#2D6A4F]">
+                    Preview Mode Sign-In
+                  </div>
+                  <input
+                    type="email"
+                    value={previewEmailInput}
+                    onChange={(e) => setPreviewEmailInput(e.target.value)}
+                    placeholder="you@gmail.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#CFC8BA] bg-white text-sm font-semibold text-[#1B4332]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#1B4332] hover:bg-[#2D6A4F] text-white font-bold text-sm shadow-md transition-all"
+                  >
+                    <span>Continue in Preview as {previewEmailInput || "Member"}</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  className="w-full flex items-center justify-center gap-3 px-5 py-3.5 rounded-2xl bg-[#1B4332] hover:bg-[#2D6A4F] text-white font-bold text-sm shadow-md transition-all"
+                >
+                  <svg className="w-5 h-5 bg-white rounded-full p-0.5" viewBox="0 0 24 24">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+                    />
+                  </svg>
+                  <span>Sign in with Google (Gmail)</span>
+                </button>
+              )}
+
+              {authError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 text-left">
+                  {authError}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      const navTabs = [
+        { id: "my-order", label: "My Order", icon: "shopping-basket", badge: eligibleOrders.length },
+        { id: "last-week", label: "Last Week", icon: "history" },
+        { id: "call-farm", label: "Call Farm", icon: "phone-call" },
+        { id: "delivery", label: "Delivery", icon: "truck", alert: deliveredTotals.hasShortages },
+        { id: "collect-money", label: "Collect Money", icon: "wallet" },
+        { id: "roster", label: "Volunteer Roster", icon: "calendar" },
+        { id: "items", label: "Items & Tiers", icon: "tags" }
+      ];
+
+      return (
+        <div className="min-h-screen pb-16">
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 bg-[#1B4332] text-white px-4 py-3 rounded-xl shadow-xl border border-[#40916C]/40">
+              <Icon name="check-circle-2" className="w-5 h-5 text-[#95D5B2]" />
+              <span className="text-sm font-medium">{toast}</span>
+            </div>
+          )}
+
+          <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-md border-b border-[#E5E0D8]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#1B4332] flex items-center justify-center text-[#FAF9F6] shadow-sm">
+                    <Icon name="shopping-basket" className="w-5 h-5 text-[#D8F3DC]" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#1B4332]">
+                        {coopState.groupName}
+                      </h1>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#E9F5EE] text-[#1B4332] border border-[#B7E4C7]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#2D6A4F]" />
+                        {isCloudSynced ? "Cloud Sync" : "Ready"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#5C6B63]">
+                      Cutoff:{" "}
+                      <strong className="text-amber-800">
+                        {formatCutoffDisplay(coopState.wednesdayCutoffIso)}
+                      </strong>{" "}
+                      • Volunteer:{" "}
+                      <strong className="text-[#1B4332]">
+                        {coopState.currentVolunteer || "Unassigned"}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-[#DFD9CE] text-xs">
+                    <div className="text-right">
+                      <div className="font-bold text-[#1C2520] truncate max-w-[170px]">
+                        {authUser.email}
+                      </div>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {isAdmin && (
+                          <span className="px-1.5 py-0.2 rounded bg-[#1B4332] text-white text-[10px] font-bold">
+                            ADMIN
+                          </span>
+                        )}
+                        {isCurrentWeekVolunteer && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-400 text-amber-950 text-[10px] font-bold">
+                            THIS WEEK'S VOLUNTEER
+                          </span>
+                        )}
+                        {!isAdmin && !isCurrentWeekVolunteer && (
+                          <span className="text-[10px] font-semibold text-[#5C6B63]">
+                            Member ({linkedMemberName || "Self-Order Only"})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#EFECE6] hover:bg-red-50 hover:text-red-700 text-[#4A5750] font-semibold transition-colors"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar -mb-px pt-1">
+                {navTabs.map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`group relative flex items-center gap-2 px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap border-b-2 transition-all ${
+                        isActive
+                          ? "border-[#1B4332] text-[#1B4332]"
+                          : "border-transparent text-[#5C6B63] hover:text-[#1B4332] hover:border-[#C7C0B4]"
+                      }`}
+                    >
+                      <Icon
+                        name={tab.icon}
+                        className={`w-4 h-4 ${isActive ? "text-[#2D6A4F]" : "text-[#7A8880]"}`}
+                      />
+                      <span>{tab.label}</span>
+                      {tab.badge !== undefined && (
+                        <span
+                          className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[11px] tabular-nums ${
+                            isActive ? "bg-[#1B4332] text-white" : "bg-[#E8E3D9] text-[#4A5750]"
+                          }`}
+                        >
+                          {tab.badge}
+                        </span>
+                      )}
+                      {tab.alert && <span className="w-2 h-2 rounded-full bg-amber-500" />}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </header>
+
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+            {activeTab === "my-order" && (
+              <MyOrderTab
+                authUser={authUser}
+                isAdmin={isAdmin}
+                isCurrentWeekVolunteer={isCurrentWeekVolunteer}
+                linkedMemberName={linkedMemberName}
+                coopState={coopState}
+                updateCoopState={updateCoopState}
+                orderedTotals={orderedTotals}
+                deliveredTotals={deliveredTotals}
+                aggregatedItems={aggregatedItems}
+                memberSettlements={memberSettlements}
+                lateOrdersCount={lateOrdersCount}
+                showToast={showToast}
+              />
+            )}
+            {activeTab === "last-week" && (
+              <LastWeekTab
+                coopState={coopState}
+                updateCoopState={updateCoopState}
+                isAdmin={isAdmin}
+                isCurrentWeekVolunteer={isCurrentWeekVolunteer}
+                showToast={showToast}
+              />
+            )}
+            {activeTab === "call-farm" && (
+              <CallFarmTab
+                coopState={coopState}
+                updateCoopState={updateCoopState}
+                aggregatedItems={aggregatedItems}
+                orderedTotals={orderedTotals}
+                lateOrdersCount={lateOrdersCount}
+                nextVolunteerEntry={nextVolunteerEntry}
+                isAdmin={isAdmin}
+                isCurrentWeekVolunteer={isCurrentWeekVolunteer}
+                showToast={showToast}
+              />
+            )}
+            {activeTab === "delivery" && (
+              <DeliveryTab
+                coopState={coopState}
+                updateCoopState={updateCoopState}
+                aggregatedItems={aggregatedItems}
+                orderedTotals={orderedTotals}
+                deliveredTotals={deliveredTotals}
+                isAdmin={isAdmin}
+                isCurrentWeekVolunteer={isCurrentWeekVolunteer}
+                showToast={showToast}
+              />
+            )}
+            {activeTab === "collect-money" && (
+              <CollectMoneyTab
+                coopState={coopState}
+                updateCoopState={updateCoopState}
+                deliveredTotals={deliveredTotals}
+                memberSettlements={memberSettlements}
+                isAdmin={isAdmin}
+                isCurrentWeekVolunteer={isCurrentWeekVolunteer}
+                showToast={showToast}
+              />
+            )}
+            {activeTab === "roster" && (
+              <VolunteerRosterTab
+                coopState={coopState}
+                updateCoopState={updateCoopState}
+                categorizedRoster={categorizedRoster}
+                showToast={showToast}
+              />
+            )}
+            {activeTab === "items" && (
+              <ItemsAndTiersTab
+                isAdmin={isAdmin}
+                coopState={coopState}
+                updateCoopState={updateCoopState}
+                showToast={showToast}
+              />
+            )}
+          </main>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // TAB 1: MY ORDER (CLEAN VIEW + DELIVERY REVISIONS SYNCED)
+    // ========================================================================
+    function MyOrderTab({
+      authUser,
+      isAdmin,
+      isCurrentWeekVolunteer,
+      linkedMemberName,
+      coopState,
+      updateCoopState,
+      orderedTotals,
+      deliveredTotals,
+      aggregatedItems,
+      memberSettlements,
+      lateOrdersCount,
+      showToast
+    }) {
+      const userEmail = (authUser?.email || "").toLowerCase();
+      const [volunteerOverrideMode, setVolunteerOverrideMode] = useState(false);
+      const canEditOthers = isAdmin || (isCurrentWeekVolunteer && volunteerOverrideMode);
+
+      const [selectedMemberName, setSelectedMemberName] = useState(
+        () => linkedMemberName || "Aarthi"
+      );
+      const [customMemberName, setCustomMemberName] = useState("");
+      const [isNewMemberMode, setIsNewMemberMode] = useState(false);
+      const [draftQuantities, setDraftQuantities] = useState({});
+
+      useEffect(() => {
+        if (linkedMemberName && !canEditOthers) {
+          setSelectedMemberName(linkedMemberName);
+          setIsNewMemberMode(false);
+        }
+      }, [linkedMemberName, canEditOthers]);
+
+      const allKnownMembers = useMemo(() => {
+        const names = new Set([
+          ...(coopState.memberDirectory || COMMUNITY_MEMBERS),
+          ...coopState.orders.map((o) => o.memberName),
+          ...coopState.roster.map((r) => r.volunteerName)
+        ]);
+        const sorted = Array.from(names)
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+        if (!linkedMemberName) return sorted;
+        const myIndex = sorted.findIndex(
+          (n) => n.toLowerCase() === linkedMemberName.toLowerCase()
+        );
+        if (myIndex > 0) {
+          const [mine] = sorted.splice(myIndex, 1);
+          sorted.unshift(mine);
+        }
+        return sorted;
+      }, [coopState.memberDirectory, coopState.orders, coopState.roster, linkedMemberName]);
+
+      const sortedMemberSettlements = useMemo(() => {
+        const sorted = [...memberSettlements].sort((a, b) =>
+          a.memberName.localeCompare(b.memberName, undefined, { sensitivity: "base" })
+        );
+        if (!linkedMemberName) return sorted;
+        const myIndex = sorted.findIndex(
+          (m) => m.memberName.toLowerCase() === linkedMemberName.toLowerCase()
+        );
+        if (myIndex > 0) {
+          const [mine] = sorted.splice(myIndex, 1);
+          sorted.unshift(mine);
+        }
+        return sorted;
+      }, [memberSettlements, linkedMemberName]);
+
+      const targetName = isNewMemberMode ? customMemberName.trim() : selectedMemberName;
+
+      const targetOrder = useMemo(() => {
+        if (!targetName) return null;
+        return (
+          coopState.orders.find(
+            (o) => o.memberName.toLowerCase() === targetName.toLowerCase()
+          ) || null
+        );
+      }, [coopState.orders, targetName]);
+
+      const targetSettlement = useMemo(() => {
+        if (!targetName) return null;
+        return (
+          memberSettlements.find(
+            (m) => m.memberName.toLowerCase() === targetName.toLowerCase()
+          ) || null
+        );
+      }, [memberSettlements, targetName]);
+
+      const targetMappedEmail = useMemo(() => {
+        if (!targetName) return "";
+        return (coopState.memberEmails?.[targetName] || "").toLowerCase();
+      }, [coopState.memberEmails, targetName]);
+
+      const isOwnOrder = useMemo(() => {
+        if (!targetName) return false;
+        if (linkedMemberName && linkedMemberName.toLowerCase() === targetName.toLowerCase()) {
+          return true;
+        }
+        if (targetOrder?.ownerEmail && targetOrder.ownerEmail.toLowerCase() === userEmail) {
+          return true;
+        }
+        if (targetMappedEmail && targetMappedEmail === userEmail) {
+          return true;
+        }
+        if (!linkedMemberName && !targetOrder?.ownerEmail && !targetMappedEmail) {
+          return true;
+        }
+        return false;
+      }, [targetName, linkedMemberName, targetOrder, targetMappedEmail, userEmail]);
+
+      const canEditSelectedOrder = canEditOthers || isOwnOrder;
+
+      useEffect(() => {
+        if (isNewMemberMode) {
+          setDraftQuantities({});
+          return;
+        }
+        if (targetOrder) {
+          const effectiveQtys =
+            targetOrder.deliveredQuantities && Object.keys(targetOrder.deliveredQuantities).length > 0
+              ? targetOrder.deliveredQuantities
+              : targetOrder.quantities || {};
+          setDraftQuantities({ ...effectiveQtys });
+        } else {
+          setDraftQuantities({});
+        }
+      }, [targetName, isNewMemberMode, targetOrder]);
+
+      const activeItems = useMemo(
+        () => coopState.items.filter((it) => it.active !== false),
+        [coopState.items]
+      );
+
+      const handleQtyChange = (itemId, delta) => {
+        if (!canEditSelectedOrder) return;
+        setDraftQuantities((prev) => {
+          const next = Math.max(0, (Number(prev[itemId]) || 0) + delta);
+          const updated = { ...prev };
+          if (next === 0) delete updated[itemId];
+          else updated[itemId] = next;
+          return updated;
+        });
+      };
+
+      const activeGroupDiscountPct = deliveredTotals.hasShortages
+        ? deliveredTotals.discountPercent
+        : orderedTotals.discountPercent;
+
+      const draftSummary = useMemo(() => {
+        let memberGross = 0;
+        let totalItemsCount = 0;
+        activeItems.forEach((item) => {
+          const q = Number(draftQuantities[item.id]) || 0;
+          if (q > 0) {
+            memberGross = round2(memberGross + q * item.price);
+            totalItemsCount += q;
+          }
+        });
+        const memberDiscount = round2(memberGross * (activeGroupDiscountPct / 100));
+        return {
+          memberGross,
+          totalItemsCount,
+          memberDiscount,
+          memberNet: round2(memberGross - memberDiscount)
+        };
+      }, [draftQuantities, activeItems, activeGroupDiscountPct]);
+
+      const handleSaveOrder = (e) => {
+        e.preventDefault();
+        if (!canEditSelectedOrder) {
+          showToast("You can only edit your own household order.");
+          return;
+        }
+        if (!targetName) {
+          showToast("Please select or enter your household name.");
+          return;
+        }
+
+        const cleanQuantities = {};
+        Object.entries(draftQuantities).forEach(([k, v]) => {
+          const num = Number(v) || 0;
+          if (num > 0) cleanQuantities[k] = num;
+        });
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const nowDisplay = formatTimestamp(now);
+        const lateWarning =
+          coopState.wednesdayCutoffIso && now > new Date(coopState.wednesdayCutoffIso);
+
+        const updatedDirectory = allKnownMembers.some(
+          (m) => m.toLowerCase() === targetName.toLowerCase()
+        )
+          ? coopState.memberDirectory || COMMUNITY_MEMBERS
+          : [...(coopState.memberDirectory || COMMUNITY_MEMBERS), targetName];
+
+        updateCoopState((prev) => {
+          const existing = prev.orders.find(
+            (o) => o.memberName.toLowerCase() === targetName.toLowerCase()
+          );
+
+          const updatedMemberEmails = { ...(prev.memberEmails || {}) };
+          if (isOwnOrder && !updatedMemberEmails[targetName]) {
+            updatedMemberEmails[targetName] = userEmail;
+          }
+
+          if (existing) {
+            return {
+              ...prev,
+              memberDirectory: updatedDirectory,
+              memberEmails: updatedMemberEmails,
+              orders: prev.orders.map((o) =>
+                o.id === existing.id
+                  ? {
+                      ...o,
+                      ownerEmail: o.ownerEmail || (isOwnOrder ? userEmail : ""),
+                      lastEditedBy: userEmail,
+                      submittedAt: nowDisplay,
+                      submittedIso: nowIso,
+                      quantities: cleanQuantities,
+                      deliveredQuantities: { ...cleanQuantities },
+                      deliveryNotes: {}
+                    }
+                  : o
+              )
+            };
+          }
+
+          return {
+            ...prev,
+            memberDirectory: updatedDirectory,
+            memberEmails: updatedMemberEmails,
+            orders: [
+              ...prev.orders,
+              {
+                id: `ord-${Date.now()}`,
+                memberName: targetName,
+                ownerEmail: isOwnOrder ? userEmail : "",
+                lastEditedBy: userEmail,
+                submittedAt: nowDisplay,
+                submittedIso: nowIso,
+                quantities: cleanQuantities,
+                deliveredQuantities: { ...cleanQuantities },
+                deliveryNotes: {},
+                paid: false,
+                paymentMethod: ""
+              }
+            ]
+          };
+        });
+
+        if (isNewMemberMode) {
+          setIsNewMemberMode(false);
+          setSelectedMemberName(targetName);
+          setCustomMemberName("");
+        }
+
+        if (lateWarning) {
+          showToast(
+            `Logged ${targetName}'s order at ${nowDisplay}, but it is AFTER Wednesday Noon cutoff.`
+          );
+        } else {
+          showToast(`Saved ${targetName}'s order (${nowDisplay})!`);
+        }
+      };
+
+      const highestTier = Math.max(...(coopState.tiers || [{ minAmount: 200 }]).map((t) => t.minAmount));
+      const activeGroupGross = deliveredTotals.hasShortages
+        ? deliveredTotals.gross
+        : orderedTotals.gross;
+      const activeGroupNet = deliveredTotals.hasShortages
+        ? deliveredTotals.netTotal
+        : orderedTotals.netTotal;
+      const progressPct = Math.min(100, Math.round((activeGroupGross / (highestTier || 1)) * 100));
+
+      return (
+        <div className="space-y-6">
+          {/* Group Bulk Discount Banner */}
+          <section className="rounded-2xl bg-gradient-to-br from-[#1B4332] via-[#23533E] to-[#2D6A4F] text-white p-5 sm:p-6 shadow-md">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/10 text-[#D8F3DC] text-xs font-semibold">
+                  <Icon name="sparkles" className="w-3.5 h-3.5 text-amber-300" />
+                  <span>
+                    {deliveredTotals.hasShortages
+                      ? "Revised Delivered Group Order"
+                      : "Current Week On-Time Group Order"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 pt-1">
+                  <div>
+                    <span className="text-xs uppercase text-[#B7E4C7] block">
+                      {deliveredTotals.hasShortages ? "Delivered Subtotal" : "On-Time Subtotal"}
+                    </span>
+                    <span className="text-3xl font-extrabold tabular-nums">
+                      {formatCurrency(activeGroupGross)}
+                    </span>
+                  </div>
+                  <div className="px-3 py-1 rounded-xl bg-amber-400/20 border border-amber-300/40">
+                    <span className="text-xs text-amber-200 block">Group Tier</span>
+                    <span className="text-lg font-bold text-amber-300">
+                      {activeGroupDiscountPct}% OFF
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs uppercase text-[#B7E4C7] block">After Discount</span>
+                    <span className="text-2xl font-bold text-[#95D5B2] tabular-nums">
+                      {formatCurrency(activeGroupNet)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:w-96 bg-black/20 rounded-xl p-4 border border-white/10 space-y-2">
+                <div className="flex justify-between text-xs font-medium">
+                  {orderedTotals.nextTier.isMaxTier ? (
+                    <span className="text-amber-300 font-semibold">
+                      Top {orderedTotals.nextTier.maxPercent}% Group Discount Unlocked!
+                    </span>
+                  ) : (
+                    <span className="text-[#D8F3DC]">
+                      Add{" "}
+                      <strong className="text-amber-300">
+                        {formatCurrency(orderedTotals.nextTier.amountNeeded)}
+                      </strong>{" "}
+                      more before Wed Noon for{" "}
+                      <strong className="text-amber-300">
+                        {orderedTotals.nextTier.nextPercent}% OFF
+                      </strong>
+                    </span>
+                  )}
+                  <span className="text-[#B7E4C7]">{progressPct}%</span>
+                </div>
+                <div className="w-full h-2 bg-white/15 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 rounded-full transition-all"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Current Week Volunteer Exception Override Banner */}
+          {isCurrentWeekVolunteer && !isAdmin && (
+            <section className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-amber-950">
+                <strong>Volunteer Access ({coopState.currentVolunteer}):</strong> Toggle override to
+                edit another member's order for this week.
+              </div>
+              <button
+                type="button"
+                onClick={() => setVolunteerOverrideMode((v) => !v)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  volunteerOverrideMode
+                    ? "bg-amber-900 text-white"
+                    : "bg-white border border-amber-400 text-amber-950 hover:bg-amber-100"
+                }`}
+              >
+                {volunteerOverrideMode
+                  ? "✓ Volunteer Override ON"
+                  : "Enable Volunteer Override"}
+              </button>
+            </section>
+          )}
+
+          {/* Concise Cutoff Line */}
+          <div className="bg-white border border-[#E2DDD3] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A5750]">
+            <span>
+              <strong>Cutoff:</strong>{" "}
+              <strong className="text-amber-800">
+                {formatCutoffDisplay(coopState.wednesdayCutoffIso)}
+              </strong>{" "}
+              (late orders excluded from Friday delivery)
+            </span>
+            {lateOrdersCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">
+                {lateOrdersCount} past cutoff
+              </span>
+            )}
+          </div>
+
+          {/* Single Optional Friday Delivery Note Banner */}
+          {coopState.deliverySummaryNote && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-2.5 flex items-center gap-2 text-xs text-amber-950">
+              <Icon name="truck" className="w-4 h-4 text-amber-800 shrink-0" />
+              <span>
+                <strong>Delivery Note:</strong> {coopState.deliverySummaryNote}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Order Form */}
+            <form
+              onSubmit={handleSaveOrder}
+              className="lg:col-span-8 bg-white rounded-2xl border border-[#E2DDD3] shadow-xs overflow-hidden"
+            >
+              <div className="p-5 border-b border-[#EFECE6] bg-[#FCFBF9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-[#1B4332]">Weekly Order Form</h2>
+                  <p className="text-xs text-[#5C6B63]">
+                    Signed in as <strong>{authUser.email}</strong>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isNewMemberMode ? (
+                    <>
+                      <select
+                        value={selectedMemberName}
+                        onChange={(e) => setSelectedMemberName(e.target.value)}
+                        className="px-3 py-2 rounded-xl border border-[#CFC8BA] bg-white text-sm font-semibold text-[#1B4332]"
+                      >
+                        {allKnownMembers.map((name) => {
+                          const hasOrd = coopState.orders.some(
+                            (o) => o.memberName.toLowerCase() === name.toLowerCase()
+                          );
+                          const isMine =
+                            linkedMemberName &&
+                            linkedMemberName.toLowerCase() === name.toLowerCase();
+                          return (
+                            <option key={name} value={name}>
+                              {name} {isMine ? "(You)" : ""} {hasOrd ? "✓" : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      {(!linkedMemberName || canEditOthers) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsNewMemberMode(true);
+                            setCustomMemberName("");
+                          }}
+                          className="px-3 py-2 rounded-xl text-xs font-semibold bg-[#E9F5EE] text-[#1B4332] border border-[#B7E4C7]"
+                        >
+                          + New Name
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Enter household name..."
+                        value={customMemberName}
+                        onChange={(e) => setCustomMemberName(e.target.value)}
+                        className="px-3 py-2 rounded-xl border border-[#2D6A4F] text-sm w-44"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setIsNewMemberMode(false)}
+                        className="text-xs text-[#5C6B63] px-2"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {!canEditSelectedOrder && (
+                <div className="px-5 py-2.5 bg-red-50 border-b border-red-200 text-xs text-red-800 font-semibold flex items-center justify-between gap-2">
+                  <span>Viewing {targetName}'s order (read-only).</span>
+                  {linkedMemberName && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMemberName(linkedMemberName)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-red-300 text-red-900 font-bold shrink-0"
+                    >
+                      Switch to {linkedMemberName}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="divide-y divide-[#F0EDE6]">
+                {activeItems.map((item) => {
+                  const qty = Number(draftQuantities[item.id]) || 0;
+                  const origQty = Number(targetOrder?.quantities?.[item.id]) || 0;
+                  const itemNote = targetOrder?.deliveryNotes?.[item.id] || "";
+                  const wasRevised = targetOrder && origQty !== qty && origQty > 0;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex items-center justify-between gap-3 px-5 py-3.5 ${
+                        wasRevised ? "bg-amber-50/70" : qty > 0 ? "bg-[#F3FAF6]" : ""
+                      }`}
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-sm sm:text-base text-[#1C2520]">
+                            {item.name}
+                          </span>
+                          {wasRevised && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 text-[11px] font-bold tabular-nums">
+                              {origQty} → {qty}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C6B63] tabular-nums">
+                          <span>{formatCurrency(item.price)} each</span>
+                          {itemNote &&
+                            !/adjusted from \d+ to \d+|revised \d+\s*→\s*\d+|farm delivered short/i.test(
+                              itemNote.trim()
+                            ) && <span className="text-amber-800 font-medium">• {itemNote}</span>}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <div className="flex items-center bg-white rounded-xl border border-[#D6CFC2] p-0.5">
+                          <button
+                            type="button"
+                            disabled={!canEditSelectedOrder || qty === 0}
+                            onClick={() => handleQtyChange(item.id, -1)}
+                            aria-label={`Decrease ${item.name}`}
+                            className="w-9 h-9 flex items-center justify-center rounded-lg text-lg font-extrabold text-[#1B4332] hover:bg-[#EFECE6] active:bg-[#E2DDD3] disabled:opacity-30 select-none"
+                          >
+                            −
+                          </button>
+                          <span className="w-10 text-center text-sm font-bold text-[#1B4332] tabular-nums">
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canEditSelectedOrder}
+                            onClick={() => handleQtyChange(item.id, 1)}
+                            aria-label={`Increase ${item.name}`}
+                            className="w-9 h-9 flex items-center justify-center rounded-lg text-lg font-extrabold text-[#1B4332] hover:bg-[#E9F5EE] active:bg-[#D8F3DC] disabled:opacity-30 select-none"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div className="w-20 text-right font-bold text-sm text-[#1B4332] tabular-nums">
+                          {formatCurrency(qty * item.price)}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="p-4 bg-[#FCFBF9] border-t border-[#EFECE6] flex items-center justify-between">
+                <span className="text-[11px] text-[#6B7A72]">
+                  {targetOrder?.submittedAt ? `Logged: ${targetOrder.submittedAt}` : ""}
+                </span>
+                <button
+                  type="submit"
+                  disabled={!canEditSelectedOrder}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#2D6A4F] disabled:opacity-40 text-white text-sm font-bold shadow-sm"
+                >
+                  <Icon name="save" className="w-4 h-4" />
+                  <span>Save {targetName || "My"} Order</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Right Sidebar Summary */}
+            <aside className="lg:col-span-4 bg-white rounded-2xl border border-[#E2DDD3] p-5 shadow-xs space-y-4 lg:sticky lg:top-32">
+              <div className="border-b border-[#EFECE6] pb-3">
+                <span className="text-xs font-semibold uppercase text-[#5C6B63]">Order Summary</span>
+                <h3 className="text-lg font-bold text-[#1B4332]">{targetName || "Select Name"}</h3>
+              </div>
+
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between text-[#5C6B63]">
+                  <span>Subtotal</span>
+                  <span className="font-semibold text-[#1C2520] tabular-nums">
+                    {formatCurrency(draftSummary.memberGross)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#2D6A4F]">
+                  <span>Group Discount ({activeGroupDiscountPct}%)</span>
+                  <span className="font-semibold tabular-nums">
+                    -{formatCurrency(draftSummary.memberDiscount)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline pt-2 border-t border-dashed">
+                  <span className="font-bold text-[#1B4332]">Your Share</span>
+                  <span className="text-2xl font-extrabold text-[#1B4332] tabular-nums">
+                    {formatCurrency(draftSummary.memberNet)}
+                  </span>
+                </div>
+              </div>
+
+              {targetSettlement &&
+                targetSettlement.activeNotes.filter(
+                  (n) =>
+                    !/adjusted from \d+ to \d+|revised \d+\s*→\s*\d+|farm delivered short/i.test(n)
+                ).length > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-0.5">
+                  {targetSettlement.activeNotes
+                    .filter(
+                      (n) =>
+                        !/adjusted from \d+ to \d+|revised \d+\s*→\s*\d+|farm delivered short/i.test(
+                          n
+                        )
+                    )
+                    .map((n, idx) => (
+                      <div key={idx}>• {n}</div>
+                    ))}
+                </div>
+              )}
+            </aside>
+          </div>
+
+          {/* Community Order Sheet Matrix */}
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EFECE6] bg-[#FCFBF9] flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-[#1B4332]">
+                Current Week Orders ({coopState.orders.length})
+              </h3>
+              {isAdmin && coopState.orders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCoopState((prev) => ({
+                      ...prev,
+                      orders: [],
+                      deliverySummaryNote: "",
+                      farmPaid: false
+                    }));
+                    setDraftQuantities({});
+                    showToast("Cleared current week orders & Collect Money data!");
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors"
+                >
+                  <Icon name="trash-2" className="w-3.5 h-3.5" />
+                  <span>Admin: Clear Current Week Data</span>
+                </button>
+              )}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="bg-[#F4F1EA] text-[#4A5750] border-b border-[#E2DDD3]">
+                    <th className="py-3 px-4 font-bold sticky left-0 bg-[#F4F1EA] z-10 min-w-[180px]">
+                      Household & Timestamp
+                    </th>
+                    {aggregatedItems
+                      .filter((it) => it.orderedQty > 0 || it.deliveredQty > 0 || it.active)
+                      .map((it) => (
+                        <th key={it.id} className="py-2.5 px-3 font-semibold text-center min-w-[95px]">
+                          <div className="line-clamp-2 text-[11px] text-[#1C2520]">{it.name}</div>
+                          <div className="text-[10px] text-[#6B7A72] tabular-nums">
+                            {formatCurrency(it.price)}
+                          </div>
+                        </th>
+                      ))}
+                    <th className="py-3 px-4 font-bold text-right">Subtotal</th>
+                    <th className="py-3 px-4 font-bold text-right text-[#1B4332]">
+                      After {activeGroupDiscountPct}%
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE6]">
+                  <tr className="bg-[#E9F5EE]/70 font-bold text-[#1B4332]">
+                    <td className="py-2.5 px-4 sticky left-0 bg-[#E4F2EA] z-10">
+                      {deliveredTotals.hasShortages ? "Delivered Total" : "On-Time Total"}
+                    </td>
+                    {aggregatedItems
+                      .filter((it) => it.orderedQty > 0 || it.deliveredQty > 0 || it.active)
+                      .map((it) => {
+                        const qtyToShow = deliveredTotals.hasShortages ? it.deliveredQty : it.orderedQty;
+                        const valToShow = deliveredTotals.hasShortages ? it.deliveredValue : it.orderedValue;
+                        return (
+                          <td key={it.id} className="py-2.5 px-3 text-center tabular-nums">
+                            <div>{qtyToShow}</div>
+                            <div className="text-[10px] text-[#2D6A4F]">
+                              {formatCurrency(valToShow)}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    <td className="py-2.5 px-4 text-right tabular-nums">
+                      {formatCurrency(activeGroupGross)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right tabular-nums">
+                      {formatCurrency(activeGroupNet)}
+                    </td>
+                  </tr>
+
+                  {sortedMemberSettlements.map((member) => (
+                    <tr
+                      key={member.id}
+                      onClick={() => {
+                        setIsNewMemberMode(false);
+                        setSelectedMemberName(member.memberName);
+                      }}
+                      className={`cursor-pointer ${
+                        member.isLate
+                          ? "bg-red-50/70"
+                          : member.hasDeliveryAdjustment
+                          ? "bg-amber-50/50 hover:bg-amber-50"
+                          : "hover:bg-[#FAF9F6]"
+                      }`}
+                    >
+                      <td className="py-3 px-4 font-semibold sticky left-0 bg-white z-10 border-r border-[#F0EDE6]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{member.memberName}</span>
+                          {member.isLate && (
+                            <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">
+                              LATE
+                            </span>
+                          )}
+                          {!member.isLate && member.hasDeliveryAdjustment && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">
+                              REVISED
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-normal text-[#6B7A72] mt-0.5">
+                          {member.submittedAt || "—"}
+                        </div>
+                        {member.activeNotes.filter(
+                          (n) =>
+                            !/adjusted from \d+ to \d+|revised \d+\s*→\s*\d+|farm delivered short/i.test(
+                              n
+                            )
+                        ).length > 0 && (
+                          <div className="text-[10px] font-medium text-amber-900 mt-0.5 max-w-[200px]">
+                            {member.activeNotes
+                              .filter(
+                                (n) =>
+                                  !/adjusted from \d+ to \d+|revised \d+\s*→\s*\d+|farm delivered short/i.test(
+                                    n
+                                  )
+                              )
+                              .join(" • ")}
+                          </div>
+                        )}
+                        {member.isLate && canEditOthers && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateCoopState((prev) => ({
+                                ...prev,
+                                orders: prev.orders.map((o) =>
+                                  o.id === member.id ? { ...o, forceIncluded: true } : o
+                                )
+                              }));
+                              showToast(`Included ${member.memberName}'s order.`);
+                            }}
+                            className="mt-1 text-[10px] font-bold text-amber-900 underline"
+                          >
+                            Include Exception
+                          </button>
+                        )}
+                      </td>
+                      {aggregatedItems
+                        .filter((it) => it.orderedQty > 0 || it.deliveredQty > 0 || it.active)
+                        .map((it) => {
+                          const oq = Number(member.quantities?.[it.id]) || 0;
+                          const dq =
+                            member.deliveredQuantities && member.deliveredQuantities[it.id] !== undefined
+                              ? Number(member.deliveredQuantities[it.id]) || 0
+                              : oq;
+                          const changed = oq !== dq && oq > 0;
+                          return (
+                            <td
+                              key={it.id}
+                              className={`py-3 px-3 text-center tabular-nums ${
+                                changed
+                                  ? "font-bold text-amber-900 bg-amber-100/60"
+                                  : dq > 0
+                                  ? "font-bold text-[#1B4332]"
+                                  : "text-[#C2C9C5]"
+                              }`}
+                            >
+                              {changed ? (
+                                <span>
+                                  {oq} → {dq}
+                                </span>
+                              ) : dq > 0 ? (
+                                dq
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          );
+                        })}
+                      <td className="py-3 px-4 text-right tabular-nums">
+                        <div>{formatCurrency(member.deliveredGross)}</div>
+                        {member.hasDeliveryAdjustment && (
+                          <div className="text-[10px] text-[#7A8880] line-through">
+                            {formatCurrency(member.orderedGross)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-[#1B4332] tabular-nums">
+                        {member.isLate ? (
+                          <span className="text-red-700 text-xs">Not Placed</span>
+                        ) : (
+                          <div>
+                            <div>{formatCurrency(member.finalOwed)}</div>
+                            {member.hasDeliveryAdjustment && (
+                              <div className="text-[10px] font-normal text-[#7A8880] line-through">
+                                {formatCurrency(member.estOrderedNet)}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // TAB 2: LAST WEEK ORDER HISTORY (WITH DROPDOWN FOR ALL PREVIOUS WEEKS)
+    // ========================================================================
+    function LastWeekTab({
+      coopState,
+      updateCoopState,
+      linkedMemberName,
+      isAdmin,
+      isCurrentWeekVolunteer,
+      showToast
+    }) {
+      const canManageArchive = isAdmin || isCurrentWeekVolunteer;
+
+      const allArchivedWeeks = useMemo(() => {
+        const list = Array.isArray(coopState.archivedWeeks) ? [...coopState.archivedWeeks] : [];
+        if (list.length === 0 && coopState.lastWeekArchive && coopState.lastWeekArchive.orders?.length > 0) {
+          list.push({
+            id: coopState.lastWeekArchive.id || "week-legacy-1",
+            ...coopState.lastWeekArchive
+          });
+        }
+        return list;
+      }, [coopState.archivedWeeks, coopState.lastWeekArchive]);
+
+      const [selectedWeekId, setSelectedWeekId] = useState("");
+
+      useEffect(() => {
+        if (allArchivedWeeks.length === 0) return;
+        const exists = allArchivedWeeks.some((w) => w.id === selectedWeekId);
+        if (!exists) {
+          setSelectedWeekId(allArchivedWeeks[0].id);
+        }
+      }, [allArchivedWeeks, selectedWeekId]);
+
+      const archive = useMemo(() => {
+        if (allArchivedWeeks.length === 0) return null;
+        return allArchivedWeeks.find((w) => w.id === selectedWeekId) || allArchivedWeeks[0];
+      }, [allArchivedWeeks, selectedWeekId]);
+
+      if (!archive || !archive.orders || archive.orders.length === 0) {
+        return (
+          <div className="bg-white rounded-2xl border border-[#E2DDD3] p-10 text-center text-sm text-[#6B7A72]">
+            No archived previous weeks yet. Click <strong>Start new week</strong> on the Call Farm
+            tab to archive completed orders here.
+          </div>
+        );
+      }
+
+      const itemTotals = coopState.items.map((item) => {
+        let qty = 0;
+        archive.orders.forEach((o) => {
+          const dq =
+            o.deliveredQuantities && o.deliveredQuantities[item.id] !== undefined
+              ? Number(o.deliveredQuantities[item.id]) || 0
+              : Number(o.quantities?.[item.id]) || 0;
+          qty += dq;
+        });
+        return { ...item, qty, total: round2(qty * item.price) };
+      });
+
+      const grossTotal = round2(itemTotals.reduce((s, it) => s + it.total, 0));
+      const discountPct = calculateApplicableDiscount(grossTotal, coopState.tiers);
+      const netTotal = round2(grossTotal - round2(grossTotal * (discountPct / 100)));
+
+      const sortedArchiveOrders = useMemo(() => {
+        const sorted = [...archive.orders].sort((a, b) =>
+          a.memberName.localeCompare(b.memberName, undefined, { sensitivity: "base" })
+        );
+        if (!linkedMemberName) return sorted;
+        const myIndex = sorted.findIndex(
+          (o) => o.memberName.toLowerCase() === linkedMemberName.toLowerCase()
+        );
+        if (myIndex > 0) {
+          const [mine] = sorted.splice(myIndex, 1);
+          sorted.unshift(mine);
+        }
+        return sorted;
+      }, [archive.orders, linkedMemberName]);
+
+      const toggleLastWeekPaid = (orderId) => {
+        if (!canManageArchive) {
+          showToast("Only this week's volunteer or an Admin can update payment flags.");
+          return;
+        }
+        updateCoopState((prev) => {
+          const baseWeeks =
+            Array.isArray(prev.archivedWeeks) && prev.archivedWeeks.length > 0
+              ? prev.archivedWeeks
+              : prev.lastWeekArchive
+              ? [{ id: prev.lastWeekArchive.id || "week-legacy-1", ...prev.lastWeekArchive }]
+              : [];
+
+          const updatedWeeks = baseWeeks.map((w) => {
+            if (w.id !== archive.id) return w;
+            return {
+              ...w,
+              orders: w.orders.map((o) => (o.id === orderId ? { ...o, paid: !o.paid } : o))
+            };
+          });
+
+          return {
+            ...prev,
+            archivedWeeks: updatedWeeks,
+            lastWeekArchive: updatedWeeks[0] || prev.lastWeekArchive
+          };
+        });
+        showToast("Updated payment status.");
+      };
+
+      return (
+        <div className="space-y-6">
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                  Previous Weeks Archive ({allArchivedWeeks.length}{" "}
+                  {allArchivedWeeks.length === 1 ? "Week" : "Weeks"})
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label htmlFor="previous-week-select" className="text-xs font-bold text-[#5C6B63]">
+                  Select Week:
+                </label>
+                <select
+                  id="previous-week-select"
+                  value={archive.id}
+                  onChange={(e) => setSelectedWeekId(e.target.value)}
+                  className="px-3.5 py-2 rounded-xl border border-[#CFC8BA] bg-[#FAF9F6] text-sm font-bold text-[#1B4332] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F] max-w-full"
+                >
+                  {allArchivedWeeks.map((wk, idx) => (
+                    <option key={wk.id} value={wk.id}>
+                      {idx === 0 ? "Latest • " : ""}
+                      {wk.weekLabel} ({wk.orders?.length || 0} households)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <p className="text-xs text-[#5C6B63]">
+                Coordinator: <strong>{archive.volunteerName}</strong> • Archived:{" "}
+                {archive.archivedAt}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-4 bg-[#FAF9F6] px-4 py-2 rounded-xl border border-[#E5E0D8] text-xs">
+                <div>
+                  <span className="text-[#5C6B63] block">Delivered Gross</span>
+                  <strong className="text-base text-[#1C2520] tabular-nums">
+                    {formatCurrency(grossTotal)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[#5C6B63] block">Net ({discountPct}% off)</span>
+                  <strong className="text-base text-[#1B4332] tabular-nums">
+                    {formatCurrency(netTotal)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EFECE6] bg-[#FCFBF9]">
+              <h3 className="text-base font-bold text-[#1B4332]">
+                Last Week Household Breakdown ({archive.orders.length} Households)
+              </h3>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="bg-[#F4F1EA] text-[#4A5750] border-b border-[#E2DDD3]">
+                    <th className="py-3 px-4 font-bold sticky left-0 bg-[#F4F1EA] z-10 min-w-[175px]">
+                      Household & Timestamp
+                    </th>
+                    {itemTotals
+                      .filter((it) => it.qty > 0)
+                      .map((it) => (
+                        <th key={it.id} className="py-2.5 px-3 font-semibold text-center min-w-[95px]">
+                          <div className="text-[11px] text-[#1C2520]">{it.name}</div>
+                          <div className="text-[10px] text-[#6B7A72] tabular-nums">
+                            {formatCurrency(it.price)}
+                          </div>
+                        </th>
+                      ))}
+                    <th className="py-3 px-4 font-bold text-right">Subtotal</th>
+                    <th className="py-3 px-4 font-bold text-right text-[#1B4332]">
+                      Net ({discountPct}% off)
+                    </th>
+                    <th className="py-3 px-4 font-bold text-right">Payment</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE6]">
+                  <tr className="bg-[#E9F5EE]/70 font-bold text-[#1B4332]">
+                    <td className="py-2.5 px-4 sticky left-0 bg-[#E4F2EA] z-10">Week Total</td>
+                    {itemTotals
+                      .filter((it) => it.qty > 0)
+                      .map((it) => (
+                        <td key={it.id} className="py-2.5 px-3 text-center tabular-nums">
+                          <div>{it.qty}</div>
+                          <div className="text-[10px] text-[#2D6A4F]">
+                            {formatCurrency(it.total)}
+                          </div>
+                        </td>
+                      ))}
+                    <td className="py-2.5 px-4 text-right tabular-nums">
+                      {formatCurrency(grossTotal)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right tabular-nums">
+                      {formatCurrency(netTotal)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right text-xs">—</td>
+                  </tr>
+
+                  {sortedArchiveOrders.map((ord) => {
+                    let rowGross = 0;
+                    coopState.items.forEach((it) => {
+                      const q =
+                        ord.deliveredQuantities && ord.deliveredQuantities[it.id] !== undefined
+                          ? Number(ord.deliveredQuantities[it.id]) || 0
+                          : Number(ord.quantities?.[it.id]) || 0;
+                      rowGross = round2(rowGross + q * it.price);
+                    });
+                    const rowNet = round2(rowGross - round2(rowGross * (discountPct / 100)));
+
+                    return (
+                      <tr key={ord.id} className={ord.paid ? "bg-[#F8FCF9]" : "bg-amber-50/40"}>
+                        <td className="py-3 px-4 font-semibold sticky left-0 bg-white z-10 border-r border-[#F0EDE6]">
+                          <div>{ord.memberName}</div>
+                          <div className="text-[11px] font-normal text-[#6B7A72]">
+                            {ord.submittedAt}
+                          </div>
+                        </td>
+                        {itemTotals
+                          .filter((it) => it.qty > 0)
+                          .map((it) => {
+                            const q =
+                              ord.deliveredQuantities && ord.deliveredQuantities[it.id] !== undefined
+                                ? Number(ord.deliveredQuantities[it.id]) || 0
+                                : Number(ord.quantities?.[it.id]) || 0;
+                            return (
+                              <td
+                                key={it.id}
+                                className={`py-3 px-3 text-center tabular-nums ${
+                                  q > 0 ? "font-bold text-[#1B4332]" : "text-[#C2C9C5]"
+                                }`}
+                              >
+                                {q > 0 ? q : "—"}
+                              </td>
+                            );
+                          })}
+                        <td className="py-3 px-4 text-right tabular-nums">
+                          {formatCurrency(rowGross)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-[#1B4332] tabular-nums">
+                          {formatCurrency(rowNet)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => toggleLastWeekPaid(ord.id)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                              ord.paid
+                                ? "bg-[#2D6A4F] text-white"
+                                : "bg-amber-100 text-amber-950 border border-amber-300"
+                            }`}
+                          >
+                            {ord.paid ? "✓ Paid" : "Missing Payment"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // TAB 3: CALL FARM (WEDNESDAY NOON CUTOFF + ARCHIVE TO LAST WEEK)
+    // ========================================================================
+    function CallFarmTab({
+      coopState,
+      updateCoopState,
+      aggregatedItems,
+      orderedTotals,
+      lateOrdersCount,
+      nextVolunteerEntry,
+      isAdmin,
+      isCurrentWeekVolunteer,
+      showToast
+    }) {
+      const [showConfirm, setShowConfirm] = useState(false);
+      const canManageWeek = isAdmin || isCurrentWeekVolunteer;
+      const orderedOnly = aggregatedItems.filter((it) => it.orderedQty > 0);
+
+      const handleStartNewWeek = () => {
+        const nextVol = nextVolunteerEntry ? nextVolunteerEntry.volunteerName : "";
+        const nextVolEmail = nextVol ? coopState.memberEmails?.[nextVol] || "" : "";
+
+        const nextCutoff = new Date();
+        const daysUntilWed = (3 - nextCutoff.getDay() + 7) % 7 || 7;
+        nextCutoff.setDate(nextCutoff.getDate() + daysUntilWed);
+        const yyyy = nextCutoff.getFullYear();
+        const mm = String(nextCutoff.getMonth() + 1).padStart(2, "0");
+        const dd = String(nextCutoff.getDate()).padStart(2, "0");
+        const nextCutoffIso = `${yyyy}-${mm}-${dd}T12:00`;
+
+        updateCoopState((prev) => {
+          const existingHistory =
+            Array.isArray(prev.archivedWeeks) && prev.archivedWeeks.length > 0
+              ? prev.archivedWeeks
+              : prev.lastWeekArchive && prev.lastWeekArchive.orders?.length > 0
+              ? [{ id: prev.lastWeekArchive.id || "week-legacy-1", ...prev.lastWeekArchive }]
+              : [];
+
+          const newlyArchivedWeek =
+            prev.orders.length > 0
+              ? {
+                  id: `week-${Date.now()}`,
+                  weekLabel: `Week prior to ${formatTimestamp(new Date()).split(",")[0]}`,
+                  volunteerName: prev.currentVolunteer || "Volunteer",
+                  archivedAt: formatTimestamp(new Date()),
+                  orders: prev.orders
+                }
+              : null;
+
+          const updatedHistory = newlyArchivedWeek
+            ? [newlyArchivedWeek, ...existingHistory]
+            : existingHistory;
+
+          return {
+            ...prev,
+            archivedWeeks: updatedHistory,
+            lastWeekArchive: updatedHistory[0] || prev.lastWeekArchive,
+            currentVolunteer:
+              !prev.currentVolunteer?.trim() ? nextVol : nextVol || prev.currentVolunteer,
+            currentVolunteerEmail: nextVolEmail,
+            wednesdayCutoffIso: nextCutoffIso,
+            deliverySummaryNote: "",
+            farmPaid: false,
+            orders: []
+          };
+        });
+        setShowConfirm(false);
+        showToast(
+          nextVol
+            ? `Archived week to Last Week & started new week with ${nextVol}!`
+            : "Archived week & started new week!"
+        );
+      };
+
+      const handleCopySummary = async () => {
+        const lines = [
+          `FARM ORDER — ${coopState.groupName}`,
+          `Volunteer: ${coopState.currentVolunteer || "Volunteer"}`,
+          `Cutoff: ${formatCutoffDisplay(coopState.wednesdayCutoffIso)}`,
+          `----------------------------------------`,
+          ...orderedOnly.map(
+            (it) =>
+              `• ${it.orderedQty}x ${it.name} (@ ${formatCurrency(it.price)}) = ${formatCurrency(
+                it.orderedValue
+              )}`
+          ),
+          `----------------------------------------`,
+          `Subtotal: ${formatCurrency(orderedTotals.gross)}`,
+          `Group Discount (${orderedTotals.discountPercent}%): -${formatCurrency(
+            orderedTotals.discountAmount
+          )}`,
+          `Total to Pay Farm: ${formatCurrency(orderedTotals.netTotal)}`
+        ];
+        await copyText(lines.join("\n"));
+        showToast("Copied phone order list!");
+      };
+
+      return (
+        <div className="space-y-6">
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-[#1B4332]">Call Farm & Place Order</h2>
+              <p className="text-xs text-[#5C6B63]">
+                Cutoff: <strong>{formatCutoffDisplay(coopState.wednesdayCutoffIso)}</strong> (
+                {lateOrdersCount} late excluded)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2 bg-[#FAF9F6] px-3 py-2 rounded-xl border border-[#D6CFC2]">
+                <span className="text-xs font-semibold text-[#5C6B63]">Wed Cutoff:</span>
+                <input
+                  type="datetime-local"
+                  disabled={!canManageWeek}
+                  value={coopState.wednesdayCutoffIso || ""}
+                  onChange={(e) => updateCoopState({ wednesdayCutoffIso: e.target.value })}
+                  className="bg-transparent text-xs font-bold text-[#1B4332] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2 bg-[#FAF9F6] px-3 py-2 rounded-xl border border-[#D6CFC2]">
+                <span className="text-xs font-semibold text-[#5C6B63]">Volunteer:</span>
+                <input
+                  type="text"
+                  disabled={!canManageWeek}
+                  value={coopState.currentVolunteer || ""}
+                  onChange={(e) => updateCoopState({ currentVolunteer: e.target.value })}
+                  className="w-28 bg-transparent text-sm font-bold text-[#1B4332] focus:outline-none"
+                />
+              </div>
+              {canManageWeek && (
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#2D6A4F] hover:bg-[#1B4332] text-white text-xs font-bold"
+                >
+                  <Icon name="refresh-cw" className="w-4 h-4" />
+                  <span>Start new week</span>
+                </button>
+              )}
+            </div>
+          </section>
+
+          {showConfirm && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-amber-950">
+                <strong>Archive current orders to "Last Week" & start a new week?</strong>{" "}
+                {nextVolunteerEntry
+                  ? `Next volunteer: ${nextVolunteerEntry.volunteerName}.`
+                  : ""}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm(false)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartNewWeek}
+                  className="px-4 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-bold"
+                >
+                  Confirm & Archive Week
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 bg-white rounded-2xl border border-[#E2DDD3] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#EFECE6] bg-[#FCFBF9] flex items-center justify-between">
+                <h3 className="text-base font-bold text-[#1B4332]">
+                  Farm Order List ({orderedOnly.length} items)
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleCopySummary}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E9F5EE] text-[#1B4332] text-xs font-bold border border-[#B7E4C7]"
+                >
+                  <Icon name="copy" className="w-3.5 h-3.5" />
+                  <span>Copy Order Text</span>
+                </button>
+              </div>
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-[#F4F1EA] text-[#4A5750] text-xs uppercase border-b border-[#E2DDD3]">
+                    <th className="py-3 px-5 font-bold">Item</th>
+                    <th className="py-3 px-4 font-bold text-right">Price</th>
+                    <th className="py-3 px-4 font-bold text-center">Qty</th>
+                    <th className="py-3 px-5 font-bold text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE6]">
+                  {orderedOnly.map((it) => (
+                    <tr key={it.id}>
+                      <td className="py-3 px-5 font-bold">{it.name}</td>
+                      <td className="py-3 px-4 text-right text-[#5C6B63] tabular-nums">
+                        {formatCurrency(it.price)}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#1B4332] text-white font-bold tabular-nums">
+                          {it.orderedQty}
+                        </span>
+                      </td>
+                      <td className="py-3 px-5 text-right font-bold text-[#1B4332] tabular-nums">
+                        {formatCurrency(it.orderedValue)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <aside className="lg:col-span-4 bg-white rounded-2xl border border-[#E2DDD3] p-5 space-y-3 text-sm">
+              <h3 className="font-bold text-[#1B4332] border-b border-[#EFECE6] pb-2.5">
+                Farm Payment Summary
+              </h3>
+              <div className="flex justify-between text-[#5C6B63]">
+                <span>Order Value</span>
+                <strong className="text-[#1C2520] tabular-nums">
+                  {formatCurrency(orderedTotals.gross)}
+                </strong>
+              </div>
+              <div className="flex justify-between text-[#2D6A4F]">
+                <span>Discount ({orderedTotals.discountPercent}%)</span>
+                <strong className="tabular-nums">
+                  -{formatCurrency(orderedTotals.discountAmount)}
+                </strong>
+              </div>
+              <div className="pt-2.5 border-t border-dashed flex justify-between items-baseline">
+                <span className="font-bold text-[#1B4332]">Pay to Farm</span>
+                <span className="text-2xl font-extrabold text-[#1B4332] tabular-nums">
+                  {formatCurrency(orderedTotals.netTotal)}
+                </span>
+              </div>
+            </aside>
+          </div>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // TAB 4: DELIVERY VERIFICATION (CLEAN SHORTAGE ALLOCATION & NOTES)
+    // ========================================================================
+    function DeliveryTab({
+      coopState,
+      updateCoopState,
+      aggregatedItems,
+      orderedTotals,
+      deliveredTotals,
+      isAdmin,
+      isCurrentWeekVolunteer,
+      showToast
+    }) {
+      const canVerify = isAdmin || isCurrentWeekVolunteer;
+      const relevant = aggregatedItems.filter((it) => it.orderedQty > 0 || it.deliveredQty > 0);
+      const [expandedItemId, setExpandedItemId] = useState(null);
+
+      const applyAllocationStrategy = (item, targetDeliveredTotal, strategy) => {
+        if (!canVerify) return;
+        const safeTotal = Math.max(0, Number(targetDeliveredTotal) || 0);
+
+        updateCoopState((prev) => {
+          const itemOrders = prev.orders.filter(
+            (o) =>
+              !isOrderLate(o, prev.wednesdayCutoffIso) && (Number(o.quantities?.[item.id]) || 0) > 0
+          );
+
+          const allocMap = {};
+          itemOrders.forEach((o) => {
+            allocMap[o.id] = 0;
+          });
+
+          if (safeTotal >= item.orderedQty) {
+            itemOrders.forEach((o) => {
+              allocMap[o.id] = Number(o.quantities?.[item.id]) || 0;
+            });
+          } else if (strategy === "earliest") {
+            const byTime = [...itemOrders].sort((a, b) =>
+              (a.submittedIso || "").localeCompare(b.submittedIso || "")
+            );
+            let rem = safeTotal;
+            for (const o of byTime) {
+              const oq = Number(o.quantities?.[item.id]) || 0;
+              const give = Math.min(oq, rem);
+              allocMap[o.id] = give;
+              rem -= give;
+            }
+          } else if (strategy === "trim-largest") {
+            itemOrders.forEach((o) => {
+              allocMap[o.id] = Number(o.quantities?.[item.id]) || 0;
+            });
+            let toCut = item.orderedQty - safeTotal;
+            while (toCut > 0) {
+              const candidates = itemOrders
+                .filter((o) => allocMap[o.id] > 0)
+                .sort((a, b) => allocMap[b.id] - allocMap[a.id]);
+              if (candidates.length === 0) break;
+              allocMap[candidates[0].id] -= 1;
+              toCut -= 1;
+            }
+          } else {
+            let rem = safeTotal;
+            itemOrders.forEach((o) => {
+              const oq = Number(o.quantities?.[item.id]) || 0;
+              const share = Math.min(oq, Math.floor((oq / item.orderedQty) * safeTotal));
+              allocMap[o.id] = share;
+              rem -= share;
+            });
+            for (let i = 0; i < itemOrders.length && rem > 0; i++) {
+              const o = itemOrders[i];
+              const oq = Number(o.quantities?.[item.id]) || 0;
+              if (allocMap[o.id] < oq) {
+                allocMap[o.id] += 1;
+                rem -= 1;
+              }
+            }
+          }
+
+          const updatedOrders = prev.orders.map((ord) => {
+            if (isOrderLate(ord, prev.wednesdayCutoffIso)) return ord;
+            const oq = Number(ord.quantities?.[item.id]) || 0;
+            if (oq === 0) return ord;
+            const newDelQty = allocMap[ord.id] !== undefined ? allocMap[ord.id] : oq;
+            const nextDel = { ...(ord.deliveredQuantities || ord.quantities || {}), [item.id]: newDelQty };
+            const nextNotes = { ...(ord.deliveryNotes || {}) };
+            if (newDelQty === oq) delete nextNotes[item.id];
+            return { ...ord, deliveredQuantities: nextDel, deliveryNotes: nextNotes };
+          });
+
+          return { ...prev, orders: updatedOrders };
+        });
+      };
+
+      const handleAdjustDelivered = (item, newTotal) => {
+        if (!canVerify) {
+          showToast("Only this week's volunteer or an Admin can update delivery counts.");
+          return;
+        }
+        const safeTotal = Math.max(0, Number(newTotal) || 0);
+        applyAllocationStrategy(item, safeTotal, "trim-largest");
+        if (safeTotal < item.orderedQty) {
+          setExpandedItemId(item.id);
+        }
+      };
+
+      const handleMemberRevisedQty = (orderId, item, newMemberQty) => {
+        if (!canVerify) return;
+        const safeQty = Math.max(0, Number(newMemberQty) || 0);
+        updateCoopState((prev) => ({
+          ...prev,
+          orders: prev.orders.map((ord) => {
+            if (ord.id !== orderId) return ord;
+            const oq = Number(ord.quantities?.[item.id]) || 0;
+            const nextDel = { ...(ord.deliveredQuantities || ord.quantities || {}), [item.id]: safeQty };
+            const nextNotes = { ...(ord.deliveryNotes || {}) };
+            if (safeQty === oq) delete nextNotes[item.id];
+            return { ...ord, deliveredQuantities: nextDel, deliveryNotes: nextNotes };
+          })
+        }));
+      };
+
+      const handleMemberNoteChange = (orderId, itemId, noteVal) => {
+        if (!canVerify) return;
+        updateCoopState((prev) => ({
+          ...prev,
+          orders: prev.orders.map((ord) => {
+            if (ord.id !== orderId) return ord;
+            const nextNotes = { ...(ord.deliveryNotes || {}) };
+            if (!noteVal.trim()) delete nextNotes[itemId];
+            else nextNotes[itemId] = noteVal;
+            return { ...ord, deliveryNotes: nextNotes };
+          })
+        }));
+      };
+
+      return (
+        <div className="space-y-6">
+          {/* Top Totals */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-white rounded-2xl border border-[#E2DDD3] p-4">
+              <span className="text-xs font-semibold text-[#5C6B63]">ORDERED VALUE</span>
+              <div className="text-2xl font-bold mt-1 tabular-nums">
+                {formatCurrency(orderedTotals.gross)} ({orderedTotals.discountPercent}% off)
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E2DDD3] p-4">
+              <span className="text-xs font-semibold text-[#2D6A4F]">DELIVERED VALUE</span>
+              <div className="text-2xl font-extrabold text-[#1B4332] mt-1 tabular-nums">
+                {formatCurrency(deliveredTotals.gross)} ({deliveredTotals.discountPercent}% off)
+              </div>
+            </div>
+            <div className="bg-[#1B4332] text-white rounded-2xl p-4">
+              <span className="text-xs font-semibold text-[#B7E4C7]">FINAL DUE TO FARM</span>
+              <div className="text-2xl font-extrabold mt-1 tabular-nums">
+                {formatCurrency(deliveredTotals.netTotal)}
+              </div>
+            </div>
+          </div>
+
+          {/* Single Optional Friday Delivery Note */}
+          <div className="bg-white rounded-2xl border border-[#E2DDD3] px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2">
+            <span className="text-xs font-bold text-[#1B4332] shrink-0">Delivery Note:</span>
+            <input
+              type="text"
+              disabled={!canVerify}
+              value={coopState.deliverySummaryNote || ""}
+              onChange={(e) => updateCoopState({ deliverySummaryNote: e.target.value })}
+              placeholder="Optional note shown on My Order (e.g., Farm delivered 2 gallons short of A2 milk)..."
+              className="flex-1 px-3 py-1.5 rounded-xl border border-[#CFC8BA] bg-[#FAF9F6] text-xs text-[#1C2520] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]"
+            />
+          </div>
+
+          {/* Friday Delivery Table */}
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EFECE6] bg-[#FCFBF9] flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#1B4332]">Friday Farm Delivery Check</h2>
+              {canVerify && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCoopState((prev) => ({
+                      ...prev,
+                      orders: prev.orders.map((o) => ({
+                        ...o,
+                        deliveredQuantities: { ...(o.quantities || {}) },
+                        deliveryNotes: {}
+                      }))
+                    }));
+                    setExpandedItemId(null);
+                    showToast("Matched all delivered quantities to ordered!");
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[#E9F5EE] text-[#1B4332] text-xs font-bold border border-[#B7E4C7]"
+                >
+                  Match All Ordered
+                </button>
+              )}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-[#F4F1EA] text-[#4A5750] text-xs uppercase border-b border-[#E2DDD3]">
+                    <th className="py-3 px-5 font-bold">Item & Member Orders</th>
+                    <th className="py-3 px-3 font-bold text-center">Ordered</th>
+                    <th className="py-3 px-4 font-bold text-center">Delivered</th>
+                    <th className="py-3 px-5 font-bold text-right">Delivered Value</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE6]">
+                  {relevant.map((it) => {
+                    const isShort = it.deliveredQty < it.orderedQty;
+                    const isOpen = isShort || expandedItemId === it.id;
+
+                    const topOrderers = [...it.memberBreakdown]
+                      .sort((a, b) => b.orderedQty - a.orderedQty)
+                      .slice(0, 3);
+
+                    return (
+                      <React.Fragment key={it.id}>
+                        <tr className={isShort ? "bg-amber-50/80" : "hover:bg-[#FAF9F6]"}>
+                          <td className="py-3 px-5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-[#1C2520]">{it.name}</span>
+                              {isShort && (
+                                <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-bold">
+                                  {it.orderedQty - it.deliveredQty} short
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setExpandedItemId(isOpen && !isShort ? null : it.id)}
+                                className="text-xs font-semibold text-[#2D6A4F] hover:underline"
+                              >
+                                {isOpen ? "Hide members" : `Members (${it.memberBreakdown.length})`}
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-center font-semibold text-[#5C6B63] tabular-nums">
+                            {it.orderedQty}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                disabled={!canVerify || it.deliveredQty === 0}
+                                onClick={() => handleAdjustDelivered(it, it.deliveredQty - 1)}
+                                className="w-8 h-8 rounded-lg border border-[#D6CFC2] bg-white font-bold text-base disabled:opacity-40"
+                              >
+                                −
+                              </button>
+                              <span className="w-8 text-center font-extrabold text-[#1B4332] tabular-nums">
+                                {it.deliveredQty}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!canVerify}
+                                onClick={() => handleAdjustDelivered(it, it.deliveredQty + 1)}
+                                className="w-8 h-8 rounded-lg border border-[#D6CFC2] bg-white font-bold text-base disabled:opacity-40"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-3 px-5 text-right font-bold text-[#1B4332] tabular-nums">
+                            <div>{formatCurrency(it.deliveredValue)}</div>
+                            {it.deliveredValue !== it.orderedValue && (
+                              <div className="text-[11px] font-normal text-[#6B7A72] line-through">
+                                {formatCurrency(it.orderedValue)}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+
+                        {isOpen && (
+                          <tr className="bg-amber-50/40">
+                            <td colSpan={4} className="px-5 py-3.5 border-y border-amber-200/70">
+                              <div className="space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <span className="text-amber-950">
+                                    <strong>Top Ordered:</strong>{" "}
+                                    {topOrderers
+                                      .map((m) => `${m.memberName} (${m.orderedQty})`)
+                                      .join(", ")}
+                                  </span>
+
+                                  {canVerify && isShort && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          applyAllocationStrategy(
+                                            it,
+                                            it.deliveredQty,
+                                            "trim-largest"
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold border border-amber-300"
+                                      >
+                                        Trim Largest
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          applyAllocationStrategy(it, it.deliveredQty, "earliest")
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#E9F5EE] text-[#1B4332] text-[11px] font-bold border border-[#CFC8BA]"
+                                      >
+                                        Earliest First
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          applyAllocationStrategy(
+                                            it,
+                                            it.deliveredQty,
+                                            "proportional"
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#E9F5EE] text-[#1B4332] text-[11px] font-bold border border-[#CFC8BA]"
+                                      >
+                                        Proportional
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                  {[...it.memberBreakdown]
+                                    .sort((a, b) =>
+                                      a.memberName.localeCompare(b.memberName, undefined, {
+                                        sensitivity: "base"
+                                      })
+                                    )
+                                    .map((mb) => {
+                                      const revDollar = round2(mb.deliveredQty * it.price);
+                                      const changed = mb.deliveredQty !== mb.orderedQty;
+                                      return (
+                                        <div
+                                          key={mb.orderId}
+                                          className={`p-2.5 rounded-xl border text-xs space-y-1.5 ${
+                                            changed
+                                              ? "bg-white border-amber-400"
+                                              : "bg-white border-[#E2DDD3]"
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <div className="min-w-0">
+                                              <span className="font-bold text-[#1C2520] truncate">
+                                                {mb.memberName}
+                                              </span>{" "}
+                                              <span className="text-[#6B7A72]">
+                                                (Ord: {mb.orderedQty})
+                                              </span>
+                                            </div>
+
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              <button
+                                                type="button"
+                                                disabled={!canVerify || mb.deliveredQty === 0}
+                                                onClick={() =>
+                                                  handleMemberRevisedQty(
+                                                    mb.orderId,
+                                                    it,
+                                                    mb.deliveredQty - 1
+                                                  )
+                                                }
+                                                className="w-6 h-6 rounded border border-[#CFC8BA] bg-[#FAF9F6] font-bold disabled:opacity-40"
+                                              >
+                                                −
+                                              </button>
+                                              <span className="w-6 text-center font-extrabold text-[#1B4332] tabular-nums">
+                                                {mb.deliveredQty}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                disabled={!canVerify}
+                                                onClick={() =>
+                                                  handleMemberRevisedQty(
+                                                    mb.orderId,
+                                                    it,
+                                                    mb.deliveredQty + 1
+                                                  )
+                                                }
+                                                className="w-6 h-6 rounded border border-[#CFC8BA] bg-[#FAF9F6] font-bold disabled:opacity-40"
+                                              >
+                                                +
+                                              </button>
+                                              <span className="ml-1 font-bold text-[#1B4332] tabular-nums">
+                                                {formatCurrency(revDollar)}
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <input
+                                            type="text"
+                                            disabled={!canVerify}
+                                            value={mb.note}
+                                            onChange={(e) =>
+                                              handleMemberNoteChange(
+                                                mb.orderId,
+                                                it.id,
+                                                e.target.value
+                                              )
+                                            }
+                                            placeholder="Short note (optional)..."
+                                            className="w-full px-2 py-1 rounded-lg border border-[#DFD9CE] bg-[#FAF9F6] text-[11px] text-[#1C2520] focus:outline-none focus:border-[#2D6A4F]"
+                                          />
+                                        </div>
+                                      );
+                                    })}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // TAB 5: COLLECT MONEY
+    // ========================================================================
+    function CollectMoneyTab({
+      coopState,
+      updateCoopState,
+      deliveredTotals,
+      memberSettlements,
+      linkedMemberName,
+      isAdmin,
+      isCurrentWeekVolunteer,
+      showToast
+    }) {
+      const canCollect = isAdmin || isCurrentWeekVolunteer;
+      const eligibleSettlements = useMemo(() => {
+        const sorted = memberSettlements
+          .filter((m) => !m.isLate)
+          .sort((a, b) =>
+            a.memberName.localeCompare(b.memberName, undefined, { sensitivity: "base" })
+          );
+        if (!linkedMemberName) return sorted;
+        const myIndex = sorted.findIndex(
+          (m) => m.memberName.toLowerCase() === linkedMemberName.toLowerCase()
+        );
+        if (myIndex > 0) {
+          const [mine] = sorted.splice(myIndex, 1);
+          sorted.unshift(mine);
+        }
+        return sorted;
+      }, [memberSettlements, linkedMemberName]);
+      const totalCollected = round2(
+        eligibleSettlements.reduce((s, m) => (m.paid ? s + m.finalOwed : s), 0)
+      );
+      const remaining = round2(Math.max(0, deliveredTotals.netTotal - totalCollected));
+
+      return (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white rounded-2xl border border-[#E2DDD3] p-4">
+              <span className="text-xs font-semibold text-[#5C6B63]">PAID TO FARM</span>
+              <div className="text-2xl font-extrabold text-[#1B4332] mt-1 tabular-nums">
+                {formatCurrency(deliveredTotals.netTotal)}
+              </div>
+            </div>
+            <div className="bg-[#E9F5EE] rounded-2xl border border-[#B7E4C7] p-4">
+              <span className="text-xs font-semibold text-[#1B4332]">COLLECTED</span>
+              <div className="text-2xl font-extrabold text-[#1B4332] mt-1 tabular-nums">
+                {formatCurrency(totalCollected)}
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E2DDD3] p-4">
+              <span className="text-xs font-semibold text-[#5C6B63]">REMAINING</span>
+              <div className="text-2xl font-extrabold text-amber-700 mt-1 tabular-nums">
+                {formatCurrency(remaining)}
+              </div>
+            </div>
+          </div>
+
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EFECE6] bg-[#FCFBF9] flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#1B4332]">
+                Member Settlement ({deliveredTotals.discountPercent}% Group Discount Applied)
+              </h2>
+              {isAdmin && eligibleSettlements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCoopState((prev) => ({
+                      ...prev,
+                      orders: [],
+                      deliverySummaryNote: "",
+                      farmPaid: false
+                    }));
+                    showToast("Cleared Collect Money & current week orders!");
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors"
+                >
+                  <Icon name="trash-2" className="w-3.5 h-3.5" />
+                  <span>Admin: Clear Collect Money & Orders</span>
+                </button>
+              )}
+            </div>
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-[#F4F1EA] text-[#4A5750] text-xs uppercase border-b border-[#E2DDD3]">
+                  <th className="py-3 px-5 font-bold">Household & Notes</th>
+                  <th className="py-3 px-3 font-bold text-right">Delivered Share</th>
+                  <th className="py-3 px-4 font-bold text-right text-[#1B4332]">Amount Owed</th>
+                  <th className="py-3 px-5 font-bold text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE6]">
+                {eligibleSettlements.map((m) => (
+                  <tr key={m.id} className={m.paid ? "bg-[#F8FCF9]" : ""}>
+                    <td className="py-3.5 px-5 font-bold">
+                      <div className="flex items-center gap-2">
+                        <span>{m.memberName}</span>
+                        {m.hasDeliveryAdjustment && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">
+                            REVISED
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-normal text-[#6B7A72]">{m.submittedAt}</div>
+                      {m.activeNotes.length > 0 && (
+                        <div className="text-[11px] font-medium text-amber-900 mt-0.5">
+                          {m.activeNotes.join(" • ")}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-3 text-right tabular-nums">
+                      <div>{formatCurrency(m.deliveredGross)}</div>
+                      {m.hasDeliveryAdjustment && (
+                        <div className="text-[10px] text-[#7A8880] line-through">
+                          {formatCurrency(m.orderedGross)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-extrabold text-[#1B4332] tabular-nums">
+                      <div>{formatCurrency(m.finalOwed)}</div>
+                      {m.hasDeliveryAdjustment && (
+                        <div className="text-[10px] font-normal text-[#7A8880] line-through">
+                          {formatCurrency(m.estOrderedNet)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-5 text-right">
+                      <button
+                        type="button"
+                        disabled={!canCollect}
+                        onClick={() => {
+                          updateCoopState((prev) => ({
+                            ...prev,
+                            orders: prev.orders.map((o) =>
+                              o.id === m.id ? { ...o, paid: !o.paid } : o
+                            )
+                          }));
+                          showToast(`Updated payment status for ${m.memberName}`);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold disabled:opacity-50 ${
+                          m.paid
+                            ? "bg-[#2D6A4F] text-white"
+                            : "bg-amber-100 text-amber-950 border border-amber-300"
+                        }`}
+                      >
+                        {m.paid ? "✓ Paid" : "Mark Paid"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // TAB 6: VOLUNTEER ROSTER
+    // ========================================================================
+    function VolunteerRosterTab({ coopState, updateCoopState, categorizedRoster, showToast }) {
+      const [newDate, setNewDate] = useState("");
+      const [selectedVol, setSelectedVol] = useState("Aarthi");
+
+      const handleAdd = (e) => {
+        e.preventDefault();
+        if (!newDate || !selectedVol) return;
+        updateCoopState((prev) => ({
+          ...prev,
+          roster: [
+            ...prev.roster,
+            { id: `ros-${Date.now()}`, date: newDate, volunteerName: selectedVol }
+          ]
+        }));
+        setNewDate("");
+        showToast(`Added ${selectedVol} to roster!`);
+      };
+
+      return (
+        <div className="max-w-4xl mx-auto space-y-6">
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] p-5">
+            <h2 className="text-lg font-bold text-[#1B4332] mb-1">Weekly Volunteer Roster</h2>
+            <p className="text-xs text-[#5C6B63] mb-4">
+              Anyone can add or remove entries to swap weeks.
+            </p>
+            <form onSubmit={handleAdd} className="flex flex-wrap gap-3">
+              <input
+                type="date"
+                value={newDate}
+                onChange={(e) => setNewDate(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-[#CFC8BA] text-sm"
+              />
+              <select
+                value={selectedVol}
+                onChange={(e) => setSelectedVol(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-[#CFC8BA] text-sm font-semibold"
+              >
+                {[...(coopState.memberDirectory || COMMUNITY_MEMBERS)]
+                  .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+                  .map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-bold"
+              >
+                + Add Entry
+              </button>
+            </form>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-[#E2DDD3] divide-y divide-[#EFECE6]">
+            {categorizedRoster.map((r) => (
+              <div
+                key={r.id}
+                className={`flex items-center justify-between px-5 py-3.5 ${
+                  r.status === "Next" ? "bg-amber-50 border-l-4 border-l-amber-500" : ""
+                }`}
+              >
+                <div className="flex items-center gap-4">
+                  <span className="font-bold text-sm tabular-nums">{r.date}</span>
+                  <span className="font-bold text-base text-[#1B4332]">{r.volunteerName}</span>
+                  {r.status === "Next" && (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-400 text-amber-950">
+                      NEXT
+                    </span>
+                  )}
+                  {r.status === "Past" && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] bg-[#E5E0D8] text-[#5C6B63]">
+                      Past
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCoopState((prev) => ({
+                      ...prev,
+                      roster: prev.roster.filter((x) => x.id !== r.id)
+                    }));
+                    showToast(`Removed ${r.volunteerName}`);
+                  }}
+                  className="text-xs font-semibold text-red-600 hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </section>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // TAB 7: ITEMS, TIERS & ADMIN MEMBER / GMAIL MANAGEMENT
+    // ========================================================================
+    function ItemsAndTiersTab({ isAdmin, coopState, updateCoopState, showToast }) {
+      const [newItemName, setNewItemName] = useState("");
+      const [newItemPrice, setNewItemPrice] = useState("");
+      const [newAdminEmail, setNewAdminEmail] = useState("");
+      const [newTierMin, setNewTierMin] = useState("");
+      const [newTierPercent, setNewTierPercent] = useState("");
+      const [newMemberName, setNewMemberName] = useState("");
+      const [newMemberEmail, setNewMemberEmail] = useState("");
+      const [editingMemberOldName, setEditingMemberOldName] = useState(null);
+      const [editingMemberNameDraft, setEditingMemberNameDraft] = useState("");
+
+      const handleAddMember = (e) => {
+        e.preventDefault();
+        if (!isAdmin) return;
+        const cleanName = newMemberName.trim();
+        const cleanEmail = newMemberEmail.trim().toLowerCase();
+        if (!cleanName) return;
+        updateCoopState((prev) => {
+          const existingDir = prev.memberDirectory || COMMUNITY_MEMBERS;
+          const alreadyExists = existingDir.some(
+            (m) => m.toLowerCase() === cleanName.toLowerCase()
+          );
+          const nextDir = alreadyExists ? existingDir : [...existingDir, cleanName];
+          const nextEmails = { ...(prev.memberEmails || {}) };
+          if (cleanEmail) nextEmails[cleanName] = cleanEmail;
+          return {
+            ...prev,
+            memberDirectory: nextDir,
+            memberEmails: nextEmails
+          };
+        });
+        setNewMemberName("");
+        setNewMemberEmail("");
+        showToast(`Added ${cleanName} to community directory!`);
+      };
+
+      const handleRenameMember = (oldName) => {
+        if (!isAdmin) return;
+        const nextName = editingMemberNameDraft.trim();
+        if (!nextName || nextName === oldName) {
+          setEditingMemberOldName(null);
+          return;
+        }
+        updateCoopState((prev) => {
+          const nextDir = (prev.memberDirectory || COMMUNITY_MEMBERS).map((m) =>
+            m === oldName ? nextName : m
+          );
+          const nextEmails = { ...(prev.memberEmails || {}) };
+          if (nextEmails[oldName] !== undefined) {
+            nextEmails[nextName] = nextEmails[oldName];
+            delete nextEmails[oldName];
+          }
+          const nextOrders = prev.orders.map((o) =>
+            o.memberName === oldName ? { ...o, memberName: nextName } : o
+          );
+          const nextRoster = prev.roster.map((r) =>
+            r.volunteerName === oldName ? { ...r, volunteerName: nextName } : r
+          );
+          return {
+            ...prev,
+            memberDirectory: nextDir,
+            memberEmails: nextEmails,
+            orders: nextOrders,
+            roster: nextRoster,
+            currentVolunteer:
+              prev.currentVolunteer === oldName ? nextName : prev.currentVolunteer
+          };
+        });
+        setEditingMemberOldName(null);
+        showToast(`Renamed ${oldName} to ${nextName}!`);
+      };
+
+      const handleDeleteMember = (memberName) => {
+        if (!isAdmin) return;
+        updateCoopState((prev) => {
+          const nextDir = (prev.memberDirectory || COMMUNITY_MEMBERS).filter(
+            (m) => m !== memberName
+          );
+          const nextEmails = { ...(prev.memberEmails || {}) };
+          delete nextEmails[memberName];
+          return {
+            ...prev,
+            memberDirectory: nextDir,
+            memberEmails: nextEmails
+          };
+        });
+        showToast(`Removed ${memberName} from directory.`);
+      };
+
+      const handleAddItem = (e) => {
+        e.preventDefault();
+        if (!isAdmin) return;
+        const priceNum = round2(parseFloat(newItemPrice));
+        if (!newItemName.trim() || isNaN(priceNum) || priceNum <= 0) return;
+        updateCoopState((prev) => ({
+          ...prev,
+          items: [
+            ...prev.items,
+            { id: `item-${Date.now()}`, name: newItemName.trim(), price: priceNum, active: true }
+          ]
+        }));
+        setNewItemName("");
+        setNewItemPrice("");
+        showToast("Added new farm item!");
+      };
+
+      const handleUpdateTier = (tierId, field, rawVal) => {
+        if (!isAdmin) return;
+        const num = round2(parseFloat(rawVal));
+        if (isNaN(num) || num < 0) return;
+        updateCoopState((prev) => ({
+          ...prev,
+          tiers: prev.tiers.map((t) => (t.id === tierId ? { ...t, [field]: num } : t))
+        }));
+      };
+
+      const handleAddTier = (e) => {
+        e.preventDefault();
+        if (!isAdmin) return;
+        const minVal = round2(parseFloat(newTierMin));
+        const pctVal = round2(parseFloat(newTierPercent));
+        if (isNaN(minVal) || minVal <= 0 || isNaN(pctVal) || pctVal <= 0 || pctVal > 100) {
+          showToast("Enter a valid threshold ($) and discount (%).");
+          return;
+        }
+        updateCoopState((prev) => ({
+          ...prev,
+          tiers: [
+            ...prev.tiers,
+            { id: `tier-${Date.now()}`, minAmount: minVal, discountPercent: pctVal }
+          ]
+        }));
+        setNewTierMin("");
+        setNewTierPercent("");
+        showToast(`Added discount tier: Above $${minVal} = ${pctVal}% OFF!`);
+      };
+
+      const handleRemoveTier = (tierId) => {
+        if (!isAdmin) return;
+        updateCoopState((prev) => ({
+          ...prev,
+          tiers: prev.tiers.filter((t) => t.id !== tierId)
+        }));
+        showToast("Removed discount tier.");
+      };
+
+      return (
+        <div className="space-y-6">
+          {!isAdmin && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs text-amber-950 font-semibold">
+              Read-Only Mode: Only Admins can edit farm items, prices, discount tiers, or member
+              names & Gmail mappings.
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Catalog Items */}
+            <section className="lg:col-span-6 bg-white rounded-2xl border border-[#E2DDD3] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#EFECE6] bg-[#FCFBF9]">
+                <h2 className="text-base font-bold text-[#1B4332]">Farm Product Catalog</h2>
+              </div>
+              {isAdmin && (
+                <form
+                  onSubmit={handleAddItem}
+                  className="p-4 bg-[#FAF9F6] border-b border-[#EFECE6] flex gap-2"
+                >
+                  <input
+                    type="text"
+                    placeholder="Item name..."
+                    value={newItemName}
+                    onChange={(e) => setNewItemName(e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#CFC8BA] text-sm"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="Price"
+                    value={newItemPrice}
+                    onChange={(e) => setNewItemPrice(e.target.value)}
+                    className="w-24 px-3 py-2 rounded-xl border border-[#CFC8BA] text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-bold"
+                  >
+                    + Add
+                  </button>
+                </form>
+              )}
+              <div className="divide-y divide-[#EFECE6]">
+                {coopState.items.map((it) => (
+                  <div key={it.id} className="flex items-center justify-between px-5 py-3 text-sm">
+                    <span className="font-semibold">{it.name}</span>
+                    <div className="flex items-center gap-3">
+                      {isAdmin ? (
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={it.price}
+                          onChange={(e) => {
+                            const val = round2(parseFloat(e.target.value));
+                            if (isNaN(val) || val < 0) return;
+                            updateCoopState((prev) => ({
+                              ...prev,
+                              items: prev.items.map((x) =>
+                                x.id === it.id ? { ...x, price: val } : x
+                              )
+                            }));
+                          }}
+                          className="w-20 px-2 py-1 rounded border border-[#CFC8BA] text-right font-bold text-[#1B4332] tabular-nums"
+                        />
+                      ) : (
+                        <span className="font-bold text-[#1B4332] tabular-nums">
+                          {formatCurrency(it.price)}
+                        </span>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCoopState((prev) => ({
+                              ...prev,
+                              items: prev.items.filter((x) => x.id !== it.id)
+                            }))
+                          }
+                          className="text-xs text-red-600 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Discount Tiers + Admin & Member Directory */}
+            <div className="lg:col-span-6 space-y-6">
+              <section className="bg-white rounded-2xl border border-[#E2DDD3] p-5 space-y-3">
+                <div>
+                  <h2 className="text-base font-bold text-[#1B4332]">Discount Tiers</h2>
+                  <p className="text-xs text-[#5C6B63]">
+                    {isAdmin
+                      ? "Edit group order thresholds ($) and discount percentages (%)."
+                      : "Applied automatically based on the group's order total."}
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {[...(coopState.tiers || [])]
+                    .sort((a, b) => a.minAmount - b.minAmount)
+                    .map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E5E0D8] text-xs font-semibold"
+                      >
+                        {isAdmin ? (
+                          <>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span>Above $</span>
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={t.minAmount}
+                                onChange={(e) => handleUpdateTier(t.id, "minAmount", e.target.value)}
+                                className="w-20 px-2 py-1 rounded-lg border border-[#CFC8BA] bg-white font-bold text-[#1B4332] tabular-nums"
+                              />
+                              <span>→</span>
+                              <input
+                                type="number"
+                                min="0.5"
+                                max="100"
+                                step="0.5"
+                                value={t.discountPercent}
+                                onChange={(e) =>
+                                  handleUpdateTier(t.id, "discountPercent", e.target.value)
+                                }
+                                className="w-16 px-2 py-1 rounded-lg border border-[#CFC8BA] bg-white font-bold text-[#2D6A4F] tabular-nums"
+                              />
+                              <span>% OFF</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveTier(t.id)}
+                              className="text-xs text-red-600 hover:underline shrink-0"
+                            >
+                              Remove
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span>Above {formatCurrency(t.minAmount)}</span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#D8F3DC] text-[#1B4332] font-bold">
+                              {t.discountPercent}% OFF
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                </div>
+
+                {isAdmin && (
+                  <form
+                    onSubmit={handleAddTier}
+                    className="pt-3 border-t border-[#EFECE6] flex items-center gap-2"
+                  >
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      placeholder="Above $ (e.g. 300)"
+                      value={newTierMin}
+                      onChange={(e) => setNewTierMin(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 rounded-xl border border-[#CFC8BA] bg-white text-xs tabular-nums"
+                    />
+                    <input
+                      type="number"
+                      min="0.5"
+                      max="100"
+                      step="0.5"
+                      placeholder="% Off"
+                      value={newTierPercent}
+                      onChange={(e) => setNewTierPercent(e.target.value)}
+                      className="w-20 px-2.5 py-1.5 rounded-xl border border-[#CFC8BA] bg-white text-xs tabular-nums"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-xl bg-[#1B4332] hover:bg-[#2D6A4F] text-white text-xs font-bold whitespace-nowrap"
+                    >
+                      + Add Tier
+                    </button>
+                  </form>
+                )}
+              </section>
+
+              {isAdmin && (
+                <section className="bg-white rounded-2xl border border-[#E2DDD3] p-5 space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-[#1B4332]">
+                      Admin Gmail Accounts & Member Directory
+                    </h2>
+                    <p className="text-xs text-[#5C6B63]">
+                      Add, rename, edit emails, or remove community members.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      placeholder="Add Admin Gmail..."
+                      value={newAdminEmail}
+                      onChange={(e) => setNewAdminEmail(e.target.value)}
+                      className="flex-1 px-3 py-1.5 rounded-xl border border-[#CFC8BA] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newAdminEmail.trim().toLowerCase();
+                        if (!clean) return;
+                        updateCoopState((prev) => ({
+                          ...prev,
+                          adminEmails: Array.from(new Set([...(prev.adminEmails || []), clean]))
+                        }));
+                        setNewAdminEmail("");
+                        showToast(`Added ${clean} as Admin!`);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-bold"
+                    >
+                      Add Admin
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(coopState.adminEmails || []).map((em) => (
+                      <span
+                        key={em}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E9F5EE] text-[#1B4332] text-[11px] font-semibold"
+                      >
+                        {em}
+                        {em !== "saravanan.rengaraj@gmail.com" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateCoopState((prev) => ({
+                                ...prev,
+                                adminEmails: prev.adminEmails.filter((x) => x !== em)
+                              }))
+                            }
+                            className="text-red-600 font-bold"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Member Directory: Add, Rename, Edit Gmail, Delete */}
+                  <div className="pt-3 border-t border-[#EFECE6] space-y-2.5">
+                    <div className="text-xs font-bold text-[#4A5750]">
+                      Members & Gmail Links (Click name to rename)
+                    </div>
+                    <form onSubmit={handleAddMember} className="flex flex-wrap gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Member Name..."
+                        value={newMemberName}
+                        onChange={(e) => setNewMemberName(e.target.value)}
+                        className="w-28 px-2.5 py-1 rounded-lg border border-[#CFC8BA] text-xs"
+                      />
+                      <input
+                        type="email"
+                        placeholder="member@gmail.com"
+                        value={newMemberEmail}
+                        onChange={(e) => setNewMemberEmail(e.target.value)}
+                        className="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg border border-[#CFC8BA] text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1 rounded-lg bg-[#1B4332] text-white text-xs font-bold"
+                      >
+                        + Add
+                      </button>
+                    </form>
+
+                    <div className="space-y-2 max-h-72 overflow-y-auto pt-1">
+                      {[...(coopState.memberDirectory || COMMUNITY_MEMBERS)]
+                        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+                        .map((mName) => {
+                          const isRenaming = editingMemberOldName === mName;
+                          return (
+                            <div key={mName} className="flex items-center gap-1.5 text-xs">
+                              {isRenaming ? (
+                                <div className="flex items-center gap-1 w-32 shrink-0">
+                                  <input
+                                    type="text"
+                                    value={editingMemberNameDraft}
+                                    onChange={(e) => setEditingMemberNameDraft(e.target.value)}
+                                    className="w-20 px-1.5 py-1 rounded border border-[#2D6A4F] text-xs font-semibold"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRenameMember(mName)}
+                                    className="px-1.5 py-1 rounded bg-[#1B4332] text-white text-[10px] font-bold"
+                                  >
+                                    OK
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMemberOldName(mName);
+                                    setEditingMemberNameDraft(mName);
+                                  }}
+                                  title="Click to rename member"
+                                  className="font-semibold w-28 truncate text-left hover:text-[#2D6A4F] hover:underline shrink-0"
+                                >
+                                  {mName}
+                                </button>
+                              )}
+                              <input
+                                type="email"
+                                placeholder="member@gmail.com"
+                                value={coopState.memberEmails?.[mName] || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value.trim().toLowerCase();
+                                  updateCoopState((prev) => ({
+                                    ...prev,
+                                    memberEmails: { ...(prev.memberEmails || {}), [mName]: val }
+                                  }));
+                                }}
+                                className="flex-1 min-w-[120px] px-2 py-1 rounded-lg border border-[#CFC8BA] text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMember(mName)}
+                                title={`Delete ${mName}`}
+                                className="px-2 py-1 rounded-lg text-red-600 hover:bg-red-50 font-bold shrink-0"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                </section>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
